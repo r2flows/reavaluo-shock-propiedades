@@ -30,6 +30,11 @@ TABLAS = {
     "marts/indice_spar_barrio.parquet": (MARTS / "indice_spar_barrio.parquet", None, "barrio_id"),
     "marts/potencial_construccion_2026_2.parquet": (MARTS / "potencial_construccion_2026_2.parquet", None, "rol_id"),
     "staging/microbarrio_hitos.parquet": (STAGING / "microbarrio_hitos.parquet", None, None),
+    # Oportunidades (src.producto.oportunidades_ui)
+    "marts/oportunidades_2026_2.parquet": (MARTS / "oportunidades_2026_2.parquet", ["rol_id", "cod_comuna", "manzana", "microbarrio_id", "tipo", "nivel", "p_cambio", "razones", "ensamble", "lotes_ab_manzana", "sup_terreno_m2", "ahorro_anual"], "rol_id"),
+    "marts/oportunidades_comuna.parquet": (MARTS / "oportunidades_comuna.parquet", None, None),
+    "marts/oportunidades_microbarrio.parquet": (MARTS / "oportunidades_microbarrio.parquet", None, None),
+    "staging/microbarrio_nombres.parquet": (STAGING / "microbarrio_nombres.parquet", ["microbarrio_id", "nombre"], None),
     # Ficha de terreno (src.producto.terreno): serie agrícola vigente (Gran Santiago) y 2022-1S (resto de la RM)
     "staging/catastro/agricola_roles_2026_2.parquet": (STAGING / "catastro" / "agricola_roles_2026_2.parquet", None, "rol_id"),
     "staging/catastro/agricola_suelos_2026_2.parquet": (STAGING / "catastro" / "agricola_suelos_2026_2.parquet", ["rol_id", "cod_comuna", "cod_suelo", "sup_ha"], "rol_id"),
@@ -102,6 +107,9 @@ def main() -> None:
         total += mb
         print(f"[empaquetar] {rel}: {df.height} filas, {mb:.1f} MB")
         del df
+    geo = ROOT / "web" / "data" / "microbarrios.geojson"  # polígonos aproximados de microbarrios (mapa de oportunidades)
+    shutil.copy(geo, DEST / "staging" / "microbarrios.geojson")
+    total += geo.stat().st_size / 1e6
     print(f"[empaquetar] total {total:.0f} MB → {DEST.relative_to(ROOT)}")
 
 

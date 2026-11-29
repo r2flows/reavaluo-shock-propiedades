@@ -117,3 +117,20 @@ Tasa observada fuera de muestra por nivel ("cualquier cambio" en 4 años):
 - **Por microbarrio:** A + B por cada 1.000 casas e indicio de error por cada 1.000.
 - **Privacidad:** solo conteos agregados, nunca roles. Los microbarrios con menos de 30 casas en el universo quedan sin dato.
 - **Glosario:** "Oportunidades de desarrollo" e "Indicio de error de avalúo", con las tasas observadas por nivel y la advertencia de que es una probabilidad y no una certeza.
+
+### Calibración de la cola (29-11-2026, etapa 3)
+5. **Recalibración de Platt** sobre las predicciones fuera de muestra (desviación). Al revisar la vista de comuna aparecieron probabilidades de hasta 72% en terrenos de varias hectáreas. La cola alta tiene señal (los terrenos de 1 ha o más cambiaron 16,5%), pero el modelo la exageraba: predecía 25% o más donde se observó 24%, y 15–25% donde se observó 12%. Se descartó la isotónica porque deja saltos en tramos de pocos casos.
+   - **Calibración evaluada también fuera de muestra:** 2–4% predicho → 2,8% observado; 4–6% → 5,2%; 6–10% → 5,8%; 10–20% → 9,9%; 20% o más → 20,2%.
+   - **En la interfaz,** las probabilidades de 10% o más se muestran como "10% o más (menos preciso)".
+   - **Niveles 2026 con la probabilidad calibrada:** A 7.837 / B 22.786 / C 89.543.
+
+### Etapa 3: vista por comuna en el servicio (`/oportunidades`)
+- **Código:** `src/producto/oportunidades_ui.py` y la ruta en `src/titulos/app.py`. Sin JavaScript: mapa SVG armado en el servidor y filtros por formulario (GET, enlaces que se pueden compartir).
+- **Nivel 1:** tabla de comunas ordenada por A + B por cada 1.000 casas, con enlace a cada una.
+- **Nivel 2 (comuna):**
+  - 4 cifras: A, B, hectáreas A + B y casas con indicio de error de avalúo;
+  - mapa de microbarrios por quintil, con su nombre y valor al pasar el cursor, y sin dato si tiene menos de 30 casas;
+  - filtros: tipo, nivel, terreno mínimo, microbarrio y "solo manzanas con 2+ lotes A/B";
+  - listado ordenado por probabilidad (o por ahorro), **limitado a 30 filas por consulta**, además del límite de 60 consultas cada 10 minutos por IP.
+- **Nivel 3:** cada fila lleva a la ficha de terreno y a la carpeta, que ya existían.
+- **En pantallas chicas,** la tabla pasa a tarjetas.

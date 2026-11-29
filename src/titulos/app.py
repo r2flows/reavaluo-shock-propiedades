@@ -30,6 +30,7 @@ from src.titulos import certificados as cert
 from src.producto import expediente as exp
 from src.producto import carpeta as car
 from src.producto import diligencia as dil
+from src.producto import oportunidades_ui as opui
 from src.producto import terreno as ter
 from src.titulos import preinforme as pi
 
@@ -281,7 +282,7 @@ dl{{display:grid;grid-template-columns:max-content 1fr;gap:4px 16px;font-size:.9
 .caja{{background:var(--soft);border:1px solid var(--rule);border-radius:8px;padding:10px 14px;font-size:.88rem;color:var(--ink2)}}
 .nota{{font-size:.82rem;color:var(--ink2)}} .err{{color:#b42318;font-weight:600}}
 .niv{{display:inline-block;color:#fff;font-size:.7rem;text-transform:uppercase;padding:1px 6px;border-radius:4px;margin-right:4px;white-space:nowrap}} ul.al li{{margin:.4em 0}}
-</style></head><body><p><a href="terreno">Ficha de terreno</a> · <a href="carpeta">Carpeta para corredores</a> · <a href="reclamo">Revisión de avalúo 2027</a></p>{cuerpo}</body></html>"""
+</style></head><body><p><a href="terreno">Ficha de terreno</a> · <a href="carpeta">Carpeta para corredores</a> · <a href="oportunidades">Oportunidades</a> · <a href="reclamo">Revisión de avalúo 2027</a></p>{cuerpo}</body></html>"""
 
 
 def _comunas_terreno() -> list[tuple[int, str]]:
@@ -401,6 +402,42 @@ async def carpeta(request: Request, cod: int = Form(...), rol: str = Form(...), 
     if cuerpo is None:
         return HTMLResponse(PAGINA.format(titulo="Carpeta de la propiedad", cuerpo=_form_carpeta(f"El rol {rol} no está en los datos de {nombres[cod]}.", cod, rol, corredora)), status_code=404)
     return HTMLResponse(cuerpo)
+
+
+PAGINA_ANCHA = PAGINA.replace("max-width:760px", "max-width:1240px").replace(
+    "</style>",
+    """.kpis{{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:16px 0}} .kpis div{{background:var(--soft);border:1px solid var(--rule);border-radius:8px;padding:10px 12px}}
+.kpis b{{display:block;font-size:1.4rem;font-variant-numeric:tabular-nums}} .kpis span{{font-size:.8rem;color:var(--ink2)}}
+.filtros{{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:end;background:var(--soft);border:1px solid var(--rule);border-radius:8px;padding:10px 12px;margin-bottom:16px}}
+.filtros label{{margin:0;font-size:.8rem;font-weight:600;display:flex;flex-direction:column;gap:4px}} .filtros select,.filtros input{{width:auto;min-width:120px;padding:6px 8px}}
+.filtros .chk{{flex-direction:row;align-items:center;font-weight:400}} .filtros .chk input{{min-width:0}}
+.vista{{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:20px;align-items:start}} .mapa{{width:100%;height:auto;background:var(--soft);border-radius:8px}}
+@media (max-width:1000px){{.vista{{grid-template-columns:1fr}} .kpis{{grid-template-columns:repeat(2,1fr)}}}}
+@media (max-width:640px){{body{{overflow-wrap:anywhere}} table.lista,table.lista tbody{{display:block;width:100%}} .filtros select,.filtros input{{max-width:100%}} .filtros label{{max-width:100%}} table.lista thead{{display:none}} table.lista tr{{display:block;border:1px solid var(--rule);border-radius:8px;margin:0 0 10px;padding:6px}}
+table.lista td{{display:block;border:0;padding:3px 6px}} table.lista td.n{{text-align:left}} table.lista td[data-l]:not([data-l=''])::before{{content:attr(data-l) " · ";color:var(--ink2);font-size:.75rem}}}}
+</style>""")
+
+
+@app.get("/oportunidades", response_class=HTMLResponse, dependencies=[Depends(limitar)])
+def oportunidades(cod: int | None = None, tipo: str = "desarrollo", nivel: str = "AB", terreno_min: int = 0, mb: str = "", ensamble: str = "") -> HTMLResponse:
+    lista = opui.comunas()
+    nombres = dict(lista)
+    ops = "".join(f'<option value="{k}"{" selected" if k == cod else ""}>{html.escape(n)}</option>' for k, n in lista)
+    if cod is None or cod not in nombres:
+        cuerpo = ("<h1>Oportunidades por comuna</h1><p class='caja'>Casas con probabilidad medible de redesarrollarse o ampliarse en 4 años, y viviendas con indicio de error de avalúo. "
+                  "Elija una comuna para ver su mapa y el listado.</p>"
+                  f"<form method='get' action='oportunidades' class='filtros'><label>Comuna<select name='cod'>{ops}</select></label><button type='submit'>Ver</button></form>"
+                  + opui.resumen_comunas())
+        return HTMLResponse(PAGINA_ANCHA.format(titulo="Oportunidades", cuerpo=cuerpo))
+    f = opui.Filtros(
+        tipo=tipo if tipo in ("desarrollo", "redesarrollo", "ampliación", "ahorro") else "desarrollo",
+        nivel=nivel if nivel in ("A", "AB", "ABC") else "AB",
+        terreno_min=max(0, min(int(terreno_min or 0), 1_000_000)),
+        microbarrio=mb if mb.startswith(f"{cod}-") else "",
+        solo_ensamble=ensamble == "1",
+    )
+    cuerpo = "<p><a href='oportunidades'>← Todas las comunas</a></p>" + opui.html_vista(cod, nombres[cod], f, ops)
+    return HTMLResponse(PAGINA_ANCHA.format(titulo=f"Oportunidades · {nombres[cod]}", cuerpo=cuerpo))
 
 
 def main() -> None:

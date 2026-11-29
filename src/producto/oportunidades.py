@@ -135,6 +135,38 @@ def validar(d: pl.DataFrame, y: str, n_grupos: int = 6) -> dict:
     }
 
 
+def oof(d: pl.DataFrame, y: str, n_grupos: int = 6) -> np.ndarray:
+    """Predicciones fuera de muestra por grupos de comunas (las mismas particiones que validar)."""
+    X, Y, grupos = d.select(VARS).to_numpy(), d[y].to_numpy(), d["cod_comuna"].to_numpy()
+    out = np.zeros(len(Y))
+    for tr, te in GroupKFold(n_splits=n_grupos).split(X, Y, grupos):
+        sc, m = _modelo()
+        m.fit(sc.fit_transform(X[tr]), Y[tr])
+        out[te] = m.predict_proba(sc.transform(X[te]))[:, 1]
+    return out
+
+
+class Calibrador:
+    """Recalibración de Platt sobre las predicciones fuera de muestra (desviación §6.5): la cola alta sobreestimaba
+    (predicho 25%+ → observado 24%; 15–25% → 12%). Se prefirió Platt a la isotónica porque esta deja saltos en
+    tramos de pocos casos (llegaba a 50% con una decena de predios)."""
+
+    def __init__(self, p: np.ndarray, y: np.ndarray):
+        self.m = LogisticRegression(C=1e6, max_iter=500).fit(self._x(p), y)
+
+    @staticmethod
+    def _x(p: np.ndarray) -> np.ndarray:
+        q = np.clip(p, 1e-6, 1 - 1e-6)
+        return np.log(q / (1 - q)).reshape(-1, 1)
+
+    def predict(self, p: np.ndarray) -> np.ndarray:
+        return self.m.predict_proba(self._x(p))[:, 1]
+
+
+def calibrador(d: pl.DataFrame, y: str) -> Calibrador:
+    return Calibrador(oof(d, y), d[y].to_numpy())
+
+
 def ajustar(d: pl.DataFrame, y: str) -> tuple[StandardScaler, LogisticRegression]:
     sc, m = _modelo()
     m.fit(sc.fit_transform(d.select(VARS).to_numpy()), d[y].to_numpy())
@@ -180,7 +212,10 @@ def main() -> None:
     if acepta:
         for y in val:
             sc, m = ajustar(ent, y)
-            pred = pred.with_columns(pl.Series(f"p_{y[2:]}", m.predict_proba(sc.transform(pred.select(VARS).to_numpy()))[:, 1]))
+            p = m.predict_proba(sc.transform(pred.select(VARS).to_numpy()))[:, 1]
+            if y == "y_cambio":
+                p = calibrador(ent, y).predict(p)  # probabilidad que se muestra y define el nivel
+            pred = pred.with_columns(pl.Series(f"p_{y[2:]}", p))
             if y == "y_cambio":
                 pred = pred.with_columns(pl.Series("razones", razones(pred, sc, m)))
     else:  # §3.3: regla base con su tasa histórica
