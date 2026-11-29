@@ -53,3 +53,10 @@ def test_mapa_svg_coordenadas_validas(monkeypatch, tmp_path):
     assert re.fullmatch(r"M[\d.]+,[\d.]+( L[\d.]+,[\d.]+)+ Z", d)  # coordenadas con coma, no con punto de miles
     micro = micro.with_columns(pl.lit(10).alias("casas_universo"))
     assert "sin dato" in ui.mapa_svg(1, micro, {})
+
+
+def test_filtro_terreno_maximo(op):
+    d = ui.filtrar(op, ui.Filtros(nivel="ABC", terreno_max=1000))
+    assert d.height == 15 and d["sup_terreno_m2"].max() <= 1000  # 300 + 50·i ≤ 1000 → i ≤ 14
+    assert ui.filtrar(op, ui.Filtros(nivel="ABC", terreno_min=500, terreno_max=1000)).height == 11
+    assert ui.filtrar(op, ui.Filtros(nivel="ABC", terreno_max=0)).height == 40  # 0 = sin tope

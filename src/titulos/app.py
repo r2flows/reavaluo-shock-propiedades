@@ -419,7 +419,10 @@ table.lista td{{display:block;border:0;padding:3px 6px}} table.lista td.n{{text-
 
 
 @app.get("/oportunidades", response_class=HTMLResponse, dependencies=[Depends(limitar)])
-def oportunidades(cod: int | None = None, tipo: str = "desarrollo", nivel: str = "AB", terreno_min: int = 0, mb: str = "", ensamble: str = "") -> HTMLResponse:
+def oportunidades(cod: int | None = None, tipo: str = "desarrollo", nivel: str = "AB", terreno_min: str = "", terreno_max: str = "", mb: str = "", ensamble: str = "") -> HTMLResponse:
+    def entero(x: str) -> int:
+        return max(0, min(int(x), 10_000_000)) if x.strip().isdigit() else 0
+
     lista = opui.comunas()
     nombres = dict(lista)
     ops = "".join(f'<option value="{k}"{" selected" if k == cod else ""}>{html.escape(n)}</option>' for k, n in lista)
@@ -432,7 +435,8 @@ def oportunidades(cod: int | None = None, tipo: str = "desarrollo", nivel: str =
     f = opui.Filtros(
         tipo=tipo if tipo in ("desarrollo", "redesarrollo", "ampliación", "ahorro") else "desarrollo",
         nivel=nivel if nivel in ("A", "AB", "ABC") else "AB",
-        terreno_min=max(0, min(int(terreno_min or 0), 1_000_000)),
+        terreno_min=entero(terreno_min),
+        terreno_max=entero(terreno_max),
         microbarrio=mb if mb.startswith(f"{cod}-") else "",
         solo_ensamble=ensamble == "1",
     )

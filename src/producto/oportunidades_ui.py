@@ -33,6 +33,7 @@ class Filtros:
     tipo: str = "desarrollo"  # desarrollo | redesarrollo | ampliación | ahorro
     nivel: str = "AB"  # A | AB | ABC
     terreno_min: int = 0
+    terreno_max: int = 0  # 0 = sin tope; sirve para enfocarse en casas típicas y no en parcelas grandes
     microbarrio: str = ""
     solo_ensamble: bool = False
 
@@ -76,6 +77,8 @@ def filtrar(op: pl.DataFrame, f: Filtros) -> pl.DataFrame:
     x = x.filter(pl.col("nivel").is_in(list(f.nivel)))
     if f.terreno_min > 0:
         x = x.filter(pl.col("sup_terreno_m2").fill_null(0) >= f.terreno_min)
+    if f.terreno_max > 0:
+        x = x.filter(pl.col("sup_terreno_m2").fill_null(0) <= f.terreno_max)
     if f.microbarrio:
         x = x.filter(pl.col("microbarrio_id") == f.microbarrio)
     if f.solo_ensamble:
@@ -199,6 +202,7 @@ def html_vista(cod: int, comuna: str, f: Filtros, opciones_comuna: str) -> str:
             f"<option value='ahorro'{sel(f.tipo, 'ahorro')}>Ahorro de contribuciones</option></select></label>"
             f"<label>Nivel<select name='nivel'><option value='A'{sel(f.nivel, 'A')}>Solo A</option><option value='AB'{sel(f.nivel, 'AB')}>A y B</option><option value='ABC'{sel(f.nivel, 'ABC')}>A, B y C</option></select></label>"
             f"<label>Terreno mínimo (m²)<input name='terreno_min' type='number' min='0' step='50' value='{f.terreno_min or ''}'></label>"
+            f"<label>Terreno máximo (m²)<input name='terreno_max' type='number' min='0' step='50' placeholder='sin tope' value='{f.terreno_max or ''}'></label>"
             f"<label>Microbarrio<select name='mb'>{ops_micro}</select></label>"
             f"<label class='chk'><input type='checkbox' name='ensamble' value='1'{' checked' if f.solo_ensamble else ''}> Solo manzanas con 2 o más lotes A/B</label>"
             "<button type='submit'>Aplicar</button></form>")
