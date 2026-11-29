@@ -93,3 +93,10 @@ def test_formato_de_numeros():
     assert t["suelo_riego"].startswith("1.234,50 ha") and "inscritos, el predio" in t["suelo_riego"]
     t = {a.regla: a.texto for a in dg.evaluar(_caso(r27={"min": 0.0, "max": 0.0, "hoy": 0.0}), HOY)}
     assert t["contribuciones_2027"].startswith("Exento")
+
+
+def test_potencial_y_metro():
+    r = {a.regla: a for a in dg.evaluar(_caso(potencial={"coef": 0.21, "coef_manzana": 0.8}, metro={"nombre": "Metro Plaza Egaña", "m": 1250.0}), HOY)}
+    assert r["potencial_construccion"].nivel == "info" and "0,21 veces" in r["potencial_construccion"].texto and "0,80" in r["potencial_construccion"].texto
+    assert "1.250 m" in r["metro"].texto
+    assert "potencial_construccion" not in {a.regla for a in dg.evaluar(_caso(), HOY)}

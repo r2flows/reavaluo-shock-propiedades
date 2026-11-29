@@ -18,6 +18,9 @@ Reglas (etapa 1, solo datos que ya tenemos):
   suelo_riego            el predio agrícola tiene hectáreas de riego (1R–4R): su valor depende de los derechos de agua
   superficie_aumento     la superficie construida subió ≥ 10% desde 2022 (auditor de avalúo)
   contribuciones_2027    rango de contribución anual 2027 (estimador), si hay estimación
+  potencial_construccion lo construido es menos de la mitad de lo típico en la manzana (src.producto.proxies, validado:
+                         en 2022–2026 esas casas se fusionaron, demolieron o ampliaron 2,3 veces más que el resto)
+  metro                  estación de Metro más cercana al microbarrio (OpenStreetMap; informativo)
 Siempre se listan como "no cubierto con datos públicos": hipotecas y gravámenes, deuda de contribuciones, litigios,
 zonificación, afectaciones de utilidad pública, riesgos naturales y ocupación.
 """
@@ -38,7 +41,7 @@ CATEGORIAS = [
     ("urbanismo", "Urbanismo, subdivisión y expropiación"),
     ("agua", "Agua"),
     ("construcciones", "Construcciones"),
-    ("costos", "Contribuciones"),
+    ("costos", "Contribuciones y entorno"),
     ("riesgos", "Riesgos naturales y ocupación"),
 ]
 NIVELES = {"alerta": 0, "revisar": 1, "info": 2}
@@ -151,6 +154,14 @@ def evaluar(d: dict, hoy: dt.date | None = None) -> list[Alerta]:
         out.append(Alerta("superficie_aumento", "construcciones", "revisar",
             f"La superficie construida registrada subió de {sa['antes']:.0f} m² a {sa['despues']:.0f} m² desde 2022. Verifique que las construcciones tengan permiso y recepción final.",
             ["Permiso de edificación y certificado de recepción final (Dirección de Obras)"]))
+    pc = d.get("potencial")
+    if pc:
+        out.append(Alerta("potencial_construccion", "construcciones", "info",
+            f"Lo construido equivale a {pc['coef']:.2f} veces la superficie del terreno, menos de la mitad de lo típico en su manzana ({pc['coef_manzana']:.2f}). ".replace(".", ",")
+            + "Puede haber potencial para ampliar o redesarrollar: entre 2022 y 2026, las casas en esta situación se fusionaron, demolieron o ampliaron 2,3 veces más que el resto. Lo que se puede construir lo define el plan regulador (Certificado de Informaciones Previas)."))
+    mt = d.get("metro")
+    if mt:
+        out.append(Alerta("metro", "costos", "info", f"Estación más cercana: {mt['nombre']}, a unos {_ent(mt['m'])} m del centro del microbarrio (OpenStreetMap; distancia aproximada)."))
     r27 = d.get("r27")
     if r27 and max(r27["max"], r27["hoy"]) <= 0:
         out.append(Alerta("contribuciones_2027", "costos", "info", "Exento de contribuciones hoy y en los tres escenarios del reavalúo 2027 (estimación no oficial)."))
@@ -199,6 +210,19 @@ def cargar(d: dict) -> dict:
     x["sup_aumento"] = None
     x["linaje_alta"] = False
     x["r27"] = None
+    x["potencial"] = None
+    x["metro"] = None
+    f = pi.MARTS / "potencial_construccion_2026_2.parquet"
+    if d["serie"] == "No agrícola" and f.exists():
+        q = pl.scan_parquet(f).filter((pl.col("cod_comuna") == cod) & (pl.col("rol_id") == rid)).collect()
+        if q.height:
+            x["potencial"] = q.row(0, named=True)
+    mb = pl.scan_parquet(pi.STAGING / "map_barrio.parquet").filter((pl.col("cod_comuna") == cod) & (pl.col("manzana") == int(rid.split("-")[1]))).select("microbarrio_id").collect()
+    fh = pi.STAGING / "microbarrio_hitos.parquet"
+    if mb.height and fh.exists():
+        h = pl.scan_parquet(fh).filter(pl.col("microbarrio_id") == mb["microbarrio_id"][0]).collect()
+        if h.height and h["metro"][0] and h["metro_m"][0]:
+            x["metro"] = {"nombre": h["metro"][0], "m": float(h["metro_m"][0])}
     if d["serie"] == "No agrícola" and d["semestre"] == "2026-2S":
         a = pl.scan_parquet(pi.MARTS / "auditoria_roles_2026_2.parquet").filter((pl.col("rol_id") == rid) & (pl.col("senal") == "superficie_aumento")).collect()
         if a.height:
