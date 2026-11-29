@@ -157,8 +157,8 @@ def evaluar(d: dict, hoy: dt.date | None = None) -> list[Alerta]:
     pc = d.get("potencial")
     if pc:
         out.append(Alerta("potencial_construccion", "construcciones", "info",
-            f"Lo construido equivale a {pc['coef']:.2f} veces la superficie del terreno, menos de la mitad de lo típico en su manzana ({pc['coef_manzana']:.2f}). ".replace(".", ",")
-            + "Puede haber potencial para ampliar o redesarrollar: entre 2022 y 2026, las casas en esta situación se fusionaron, demolieron o ampliaron 2,3 veces más que el resto. Lo que se puede construir lo define el plan regulador (Certificado de Informaciones Previas)."))
+            f"Lo construido equivale a {pc['coef']:.2f} veces la superficie del terreno, menos de la mitad de lo típico en su manzana ({pc['coef_manzana']:.2f})".replace(".", ",")
+            + ". Puede haber potencial para ampliar o redesarrollar: entre 2022 y 2026, las casas en esta situación se fusionaron, demolieron o ampliaron 2,3 veces más que el resto. Lo que se puede construir lo define el plan regulador (Certificado de Informaciones Previas)."))
     mt = d.get("metro")
     if mt:
         out.append(Alerta("metro", "costos", "info", f"Estación más cercana: {mt['nombre']}, a unos {_ent(mt['m'])} m del centro del microbarrio (OpenStreetMap; distancia aproximada)."))

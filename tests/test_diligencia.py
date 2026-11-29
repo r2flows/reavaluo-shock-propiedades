@@ -97,6 +97,6 @@ def test_formato_de_numeros():
 
 def test_potencial_y_metro():
     r = {a.regla: a for a in dg.evaluar(_caso(potencial={"coef": 0.21, "coef_manzana": 0.8}, metro={"nombre": "Metro Plaza Egaña", "m": 1250.0}), HOY)}
-    assert r["potencial_construccion"].nivel == "info" and "0,21 veces" in r["potencial_construccion"].texto and "0,80" in r["potencial_construccion"].texto
+    assert r["potencial_construccion"].nivel == "info" and "0,21 veces" in r["potencial_construccion"].texto and "(0,80). Puede" in r["potencial_construccion"].texto
     assert "1.250 m" in r["metro"].texto
     assert "potencial_construccion" not in {a.regla for a in dg.evaluar(_caso(), HOY)}
