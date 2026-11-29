@@ -105,3 +105,15 @@ Tasa observada fuera de muestra por nivel ("cualquier cambio" en 4 años):
 - Ahorro de contribuciones (auditor): 938 A, 398 B y 231 C.
 - Densidad A + B: mediana de 15 por cada 1.000 casas por comuna. Máximos: Lo Barnechea (442), Vitacura (220), Las Condes (178) y Providencia (178), por los terrenos grandes.
 - **Limitación:** supone que la relación 2022–2026 se mantiene en 2026–2030. Un cambio de normativa (planes reguladores) o de ciclo inmobiliario la altera. Se revalida cuando haya un catastro posterior.
+
+### Etapa 2: capa pública en el atlas (29-11-2026)
+- **Capa "Oportunidades"** en `web/mapa.html`, alimentada por `src/presentacion/agregados.py`. La capa de lentes que ya existía pasó a llamarse "Lentes".
+- **Indicadores por comuna:**
+  - A + B por cada 1.000 casas;
+  - casas con nivel A;
+  - hectáreas de terreno A + B;
+  - manzanas con 2 o más lotes A/B;
+  - viviendas con indicio fuerte de error de avalúo por cada 1.000.
+- **Por microbarrio:** A + B por cada 1.000 casas e indicio de error por cada 1.000.
+- **Privacidad:** solo conteos agregados, nunca roles. Los microbarrios con menos de 30 casas en el universo quedan sin dato.
+- **Glosario:** "Oportunidades de desarrollo" e "Indicio de error de avalúo", con las tasas observadas por nivel y la advertencia de que es una probabilidad y no una certeza.

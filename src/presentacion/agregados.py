@@ -8,6 +8,9 @@ Capas (todas validadas en docs/fase5…fase7):
   brecha         precio/avalúo mediano 2024–26 y cambio desde 2022–23
   mercado        retorno 2022→2025 del índice SPAR comunal con IC95 y UF/m² mediano 2024–26
   contribuciones % de viviendas exentas y contribución anual mediana de las afectas (contribucion_2026_2.parquet)
+  oportunidades  (docs/oportunidades.md) por cada 1.000 casas: predios A+B de redesarrollo o ampliación, nivel A,
+                 hectáreas de terreno A+B y manzanas con 2+ lotes A/B; viviendas con indicio fuerte de error de avalúo
+                 por cada 1.000 viviendas. Solo conteos agregados; microbarrios con < 30 casas en el universo → null.
 Series por comuna: brecha 2018–2026 e índice SPAR 2010–2026.
 
 Las comunas SII Santiago Centro/Oeste/Sur se agregan en Santiago (CUT 13101). Indicadores de ventas con n < 30 → null.
@@ -18,6 +21,7 @@ Uso: scripts/correr.sh --mem 4G src.presentacion.agregados
 
 from __future__ import annotations
 
+import datetime as dt
 import json
 
 import numpy as np
@@ -109,6 +113,29 @@ def contribuciones() -> pl.DataFrame:
     )
 
 
+def oportunidades(clave: str) -> pl.DataFrame:
+    """Agregados de oportunidades por comuna (CUT) o microbarrio, desde los marts de src.producto.oportunidades."""
+    op = pl.read_parquet(MARTS / "oportunidades_2026_2.parquet", columns=["cod_comuna", "manzana", "microbarrio_id", "tipo", "nivel", "sup_terreno_m2", "ensamble"])
+    base = pl.read_parquet(MARTS / ("oportunidades_comuna.parquet" if clave == "cut" else "oportunidades_microbarrio.parquet"))
+    if clave == "cut":
+        op = op.join(cut_map().select("cod_comuna", "cut"), on="cod_comuna")
+        base = base.join(cut_map().select("cod_comuna", "cut"), on="cod_comuna").group_by("cut").agg(pl.col("casas_universo").sum())
+    else:
+        base = base.select("microbarrio_id", "casas_universo")
+    des = op.filter(pl.col("tipo") != "ahorro")
+    a = des.group_by(clave).agg(
+        pl.col("nivel").is_in(["A", "B"]).sum().alias("_ab"),
+        (pl.col("nivel") == "A").sum().alias("op_nivel_A"),
+        (pl.col("sup_terreno_m2").filter(pl.col("nivel").is_in(["A", "B"])).sum() / 10_000).alias("op_terreno_ab_ha"),
+        pl.struct("cod_comuna", "manzana").filter(pl.col("ensamble")).n_unique().alias("op_manzanas_ensamble"),
+    )
+    h = op.filter(pl.col("tipo") == "ahorro").group_by(clave).agg(pl.len().alias("_ahorro"))
+    d = base.join(a, on=clave, how="left").join(h, on=clave, how="left").with_columns(pl.exclude(clave, "casas_universo").fill_null(0))
+    return d.with_columns(
+        pl.when(pl.col("casas_universo") >= N_MIN).then(pl.col("_ab") / pl.col("casas_universo") * 1000).otherwise(None).alias("op_ab_por_mil"),
+    ).rename({"casas_universo": "op_casas_universo"})
+
+
 def microbarrios() -> dict:
     """Indicadores por microbarrio (sin geometría): rango de manzanas SII para ubicarlos en SII Mapas.
 
@@ -148,20 +175,22 @@ def microbarrios() -> dict:
          .filter(pl.col("es_h") & ~pl.col("primera_venta_obra_nueva") & pl.col("fecha_escritura").dt.year().is_between(2016, 2025))
          .unique(["rol_id", "fecha_escritura"]).collect()
          .join(mb, on=["cod_comuna", "manzana"], how="inner").group_by("microbarrio_id").agg(pl.len().alias("_ventas_1625")))
+    opm = oportunidades("microbarrio_id").select("microbarrio_id", "op_ab_por_mil", "_ahorro")
     nom = pl.read_parquet(STAGING / "microbarrio_nombres.parquet")
     hit = pl.read_parquet(STAGING / "microbarrio_hitos.parquet")
     d = (a.join(b, on="microbarrio_id", how="left").join(h21, on="microbarrio_id", how="left").join(t, on="microbarrio_id", how="left")
-         .join(nom, on="microbarrio_id", how="left").join(hit, on="microbarrio_id", how="left")
+         .join(nom, on="microbarrio_id", how="left").join(hit, on="microbarrio_id", how="left").join(opm, on="microbarrio_id", how="left")
          .join(cut_map().select("cod_comuna", "cut"), on="cod_comuna"))
     d = d.with_columns(
         pl.when(pl.col("_viv_21") >= N_MIN).then((pl.col("viviendas") / pl.col("_viv_21") - 1) * 100).otherwise(None).alias("viv_crec_21_26_pct"),
         pl.when(pl.col("viviendas") >= N_MIN).then(pl.col("_ventas_1625").fill_null(0) / pl.col("viviendas") / 10 * 100).otherwise(None).alias("rotacion_anual_pct"),
+        pl.when(pl.col("viviendas") >= N_MIN).then(pl.col("_ahorro").fill_null(0) / pl.col("viviendas") * 1000).otherwise(None).alias("op_ahorro_por_mil"),
     )
     d = d.with_columns([pl.when(pl.col("n_ventas_2426") >= N_MIN).then(pl.col(c)).otherwise(None).alias(c) for c in ("rec_aval_precio_mediano", "bre_nivel_2426", "uf_m2_mediano_2426")])
     d = d.with_columns(pl.when((pl.col("n_ventas_2426") >= N_MIN) & (pl.col("n_ventas_2223") >= N_MIN)).then(pl.col("bre_cambio_pct")).otherwise(None).alias("bre_cambio_pct"))
     # Formato compacto: encabezado de campos + filas como arreglos (≈ 120 KB para 2.000 microbarrios)
-    campos = ["id", "mz_min", "mz_max", "viviendas"] + [f"r27_{e}_{m}" for e in ESC for m in ("alza_avaluo_pct", "pct_alza_200k", "alza_anual_mediana")] + ["rec_aval_precio_mediano", "bre_nivel_2426", "n_ventas_2426", "uf_m2_mediano_2426", "bre_cambio_pct", "viv_crec_21_26_pct", "rotacion_anual_pct", "nombre", "calles", "barrio", "metro", "metro_m", "plazas"]
-    dec = {"rec_aval_precio_mediano": 3, "bre_nivel_2426": 3, "uf_m2_mediano_2426": 1, "bre_cambio_pct": 1, "viv_crec_21_26_pct": 1, "rotacion_anual_pct": 2, "metro_m": 0}
+    campos = ["id", "mz_min", "mz_max", "viviendas"] + [f"r27_{e}_{m}" for e in ESC for m in ("alza_avaluo_pct", "pct_alza_200k", "alza_anual_mediana")] + ["rec_aval_precio_mediano", "bre_nivel_2426", "n_ventas_2426", "uf_m2_mediano_2426", "bre_cambio_pct", "viv_crec_21_26_pct", "rotacion_anual_pct", "nombre", "calles", "barrio", "metro", "metro_m", "plazas", "op_ab_por_mil", "op_ahorro_por_mil"]
+    dec = {"op_ab_por_mil": 1, "op_ahorro_por_mil": 1, "rec_aval_precio_mediano": 3, "bre_nivel_2426": 3, "uf_m2_mediano_2426": 1, "bre_cambio_pct": 1, "viv_crec_21_26_pct": 1, "rotacion_anual_pct": 2, "metro_m": 0}
     out: dict = {"campos": campos, "comunas": {}}
     d = d.rename({"microbarrio_id": "id"})
     for row in d.sort("cod_comuna", "mz_min").iter_rows(named=True):
@@ -187,7 +216,9 @@ def main() -> None:
         .join(reavaluo(), on="cut", how="left")
         .join(rbm, on="cut", how="left")
         .join(contribuciones(), on="cut", how="left")
+        .join(oportunidades("cut").drop("_ab"), on="cut", how="left")
     )
+    df = df.with_columns((pl.col("_ahorro") / pl.col("viviendas") * 1000).alias("op_ahorro_por_mil")).drop("_ahorro")
     # Supresión: indicadores de ventas con pocas observaciones
     venta_cols = [c for c in df.columns if c.startswith(("rec_", "bre_", "mer_"))]
     df = df.with_columns([pl.when(pl.col("n_ventas_2426") >= N_MIN).then(pl.col(c)).otherwise(None).alias(c) for c in venta_cols])
@@ -195,7 +226,7 @@ def main() -> None:
     for r in df.sort("nombre").iter_rows(named=True):
         filas.append({k: (round(float(x), 3) if isinstance(x, float) else x) for k, x in r.items()})
     salida = {
-        "generado": "2026-11-23",
+        "generado": dt.date.today().isoformat(),
         "fuente": "SII (F2890, detalle catastral 2021-2S/2022-1S/2026-2S), UF SII; análisis en github.com/r2flows/reavaluo-shock-propiedades",
         "n_min": N_MIN,
         "p75_gs_aval_precio": extra["p75_gs_aval_precio"],
