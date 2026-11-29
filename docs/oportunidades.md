@@ -67,4 +67,41 @@ El **tipo** que se muestra es el de mayor razón probabilidad ÷ tasa base (rede
 - Reporte: `data/staging/_reportes/oportunidades.json` (validación completa, por grupo de comunas).
 
 ## 6. Registro de cambios y resultados
-(se completa después de estimar)
+
+### Desviaciones (29-11-2026, después de la primera estimación)
+1. **Se excluye `tendencia_comuna`.** Sus valores para predecir (2022–2025: −29% a +20%) quedan fuera del rango de entrenamiento (2018–2021: −3% a +41%). Con coeficiente negativo, la extrapolación inflaba todas las probabilidades 2026: 31% de las casas quedaban en algún nivel, contra 11% fuera de muestra en el entrenamiento. Sin ella, la distribución 2026 (A 9.597 / B 24.277 / C 90.391) se parece a la del entrenamiento (A 10.967 / B 21.676 / C 84.940).
+2. **El ensamble queda solo como dato descriptivo.** Fuera de muestra, los lotes A/B de redesarrollo en manzanas con otros lotes A/B no cambian más que los que están solos (bajas: 2,6% contra 3,1%; cualquier cambio: 6,7% contra 6,5%), y el coeficiente de "casas de la manzana con poco construido" es negativo. Se muestra "N lotes en la misma situación en la manzana", sin sumar al puntaje.
+3. **Las razones siguen el signo de cada variable.** En la primera versión, una variable con valor bajo y coeficiente negativo producía una frase con el sentido invertido.
+4. **Presentación (no cambia los niveles):** la densidad por comuna se calcula con A + B; C se informa aparte como "en observación". Con A + B + C, en algunas comunas más del 60% de las casas aparecería como "oportunidad", y la palabra perdería sentido.
+
+### Resultado de la validación (modelo final, fuera de muestra por comunas)
+| Resultado | Tasa base | Gana a la regla (grupos) | Precisión promedio: modelo vs regla | AUC | Error de calibración por decil |
+|---|---|---|---|---|---|
+| Cualquier cambio | 1,48% | **6 de 6** | 3,4% vs 1,6% | 0,63 | 0,16 pp |
+| Redesarrollo (baja del rol) | 0,18% | **6 de 6** | 3,0% vs 0,3% | **0,86** | 0,02 pp |
+| Ampliación | 1,30% | **6 de 6** | 2,3% vs 1,4% | 0,61 | 0,10 pp |
+
+**Criterio de aceptación (§3): cumplido** (6 de 6 grupos; calibración ≤ 1 pp).
+
+Tasa observada fuera de muestra por nivel ("cualquier cambio" en 4 años):
+
+| Nivel | Predios | Tasa observada | Veces la base |
+|---|---|---|---|
+| A | 10.967 | 7,1% | 4,8 |
+| B | 21.676 | 5,4% | 3,7 |
+| C | 84.940 | 3,1% | 2,1 |
+| Sin nivel | 969.498 | 1,2% | 0,8 |
+
+**Qué mueve la probabilidad** (coeficientes estandarizados del modelo combinado):
+- terreno grande (+0,38);
+- construye poco frente a su manzana (−0,19 en log del coeficiente relativo);
+- pocas casas de la manzana con poco construido (−0,14);
+- manzana que ya se densifica con copropiedad (+0,10);
+- antigüedad (+0,04).
+
+### Salida 2026-2S (horizonte 2026–2030)
+- Universo: 1.092.410 casas sin copropiedad en manzanas con ≥ 5 casas.
+- Oportunidades de desarrollo: **9.597 A, 24.277 B y 90.391 C** (72.554 de redesarrollo y 51.711 de ampliación). 2.994 manzanas tienen 2 o más lotes A/B de redesarrollo (dato descriptivo).
+- Ahorro de contribuciones (auditor): 938 A, 398 B y 231 C.
+- Densidad A + B: mediana de 15 por cada 1.000 casas por comuna. Máximos: Lo Barnechea (442), Vitacura (220), Las Condes (178) y Providencia (178), por los terrenos grandes.
+- **Limitación:** supone que la relación 2022–2026 se mantiene en 2026–2030. Un cambio de normativa (planes reguladores) o de ciclo inmobiliario la altera. Se revalida cuando haya un catastro posterior.
