@@ -58,7 +58,7 @@ def main() -> None:
     for f in ("comunas_cut.csv", "cbr_por_comuna.csv", "comunas.csv", "vuc_2022.csv", "vuc_2018.csv", "factor_comunal.csv", "parametros_impuesto.csv",
               "clases_suelo_sii.csv", "ubicaciones_sii.csv", "comunas_rm_nombres.csv"):
         shutil.copy(REF / f, BUILD / "src" / "etl" / "ref" / f)
-    for f in ("__init__.py", "app.py", "preinforme.py", "certificados.py"):
+    for f in ("__init__.py", "app.py", "preinforme.py", "certificados.py", "estilo.py"):
         shutil.copy(ROOT / "src" / "titulos" / f, BUILD / "src" / "titulos" / f)
     for f in ("__init__.py", "auditoria_rol.py", "comparables.py", "estimador2027.py", "expediente.py", "terreno.py", "diligencia.py", "antifraude.py", "carpeta.py", "oportunidades_ui.py"):
         shutil.copy(ROOT / "src" / "producto" / f, BUILD / "src" / "producto" / f)

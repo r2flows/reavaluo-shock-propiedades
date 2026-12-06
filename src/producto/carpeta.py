@@ -20,6 +20,7 @@ import math
 
 import polars as pl
 
+from src.titulos import estilo
 from src.etl.common import REF
 from src.producto import antifraude as af
 from src.producto import comparables as cp
@@ -154,24 +155,8 @@ def armar(rid: str, comuna: str, corredora: str = "", lecturas: list | None = No
     )
     sem = "".join(f"<tr><td>{e(n)}</td><td><span class='niv' style='background:{ {'alerta': '#b42318', 'revisar': '#b54708', 'sin alertas': '#067647', 'no verificado': '#475467'}[s] }'>{e(s)}</span></td></tr>" for n, s, _ in dil.semaforo(alertas))
     cod, mz, pr = rid.split("-")
-    return f"""<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Carpeta de la propiedad · rol {e(rid)}</title><meta name="robots" content="noindex">
-<style>
-:root{{--ink:#101828;--ink2:#475467;--rule:#eaecf0;--bg:#fff;--soft:#f9fafb}}
-@media (prefers-color-scheme:dark){{:root{{--ink:#f2f4f7;--ink2:#98a2b3;--rule:#344054;--bg:#0c111d;--soft:#161b26}}}}
-body{{font:15px/1.5 system-ui,sans-serif;color:var(--ink);background:var(--bg);max-width:920px;margin:0 auto;padding:24px 16px}}
-h1{{font-size:1.5rem;margin:.2em 0}} h2{{font-size:1.1rem;margin:1.8em 0 .5em;border-bottom:1px solid var(--rule);padding-bottom:4px}}
-.eye{{font-size:.75rem;letter-spacing:.06em;text-transform:uppercase;color:var(--ink2)}}
-table{{border-collapse:collapse;width:100%;font-size:.88rem}} th,td{{text-align:left;padding:5px 8px;border-bottom:1px solid var(--rule);vertical-align:top}}
-td.n,th.n{{text-align:right;font-variant-numeric:tabular-nums}}
-dl{{display:grid;grid-template-columns:max-content 1fr;gap:4px 16px;font-size:.9rem}} dt{{color:var(--ink2)}}
-.niv{{display:inline-block;color:#fff;font-size:.7rem;text-transform:uppercase;padding:1px 6px;border-radius:4px;margin-right:4px;white-space:nowrap}}
-ul.al li{{margin:.4em 0}} .nota{{font-size:.82rem;color:var(--ink2)}} .no-print{{margin:0 0 1em}}
-.cols{{display:grid;grid-template-columns:1fr 1fr;gap:24px}} @media (max-width:700px){{.cols{{grid-template-columns:1fr}}}}
-@media print{{.no-print{{display:none}} body{{max-width:none;padding:0;font-size:11pt}} h2{{break-after:avoid}} table,ul{{break-inside:auto}} tr{{break-inside:avoid}}
-:root{{--ink:#000;--ink2:#444;--rule:#ccc;--bg:#fff}} .niv{{-webkit-print-color-adjust:exact;print-color-adjust:exact}}}}
-</style></head><body>
-<p class="no-print nota"><a href="carpeta">← Otra propiedad</a> · Para guardar como PDF use Imprimir (Ctrl+P) → Guardar como PDF.</p>
+    return f"""{estilo.cabeza("Carpeta de la propiedad · rol " + e(rid))}<body>
+<p class="no-print nota">Para guardar como PDF: Imprimir (Ctrl+P) → Guardar como PDF.</p>
 <span class="eye">Carpeta de la propiedad · {hoy:%d-%m-%Y}{(' · preparado por ' + e(corredora)) if corredora else ''}</span>
 <h1>Rol {e(f"{mz}-{pr}")} · {e(comuna)}</h1>
 <p>{e(r.get('direccion') or '')}</p>

@@ -29,6 +29,7 @@ import html
 
 import polars as pl
 
+from src.titulos import estilo
 from src.etl.common import REF, ROOT
 from src.features.avaluo_construccion import valorar_lineas
 from src.producto import comparables as cp
@@ -229,23 +230,7 @@ def informe(d: dict) -> str:
     else:
         eq_html = "<p>Sin ventas suficientes en la comuna.</p>"
 
-    return f"""<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Revisión de avalúo · rol {e(rid)}</title><meta name="robots" content="noindex">
-<style>
-:root{{--ink:#101828;--ink2:#475467;--rule:#eaecf0;--bg:#fff;--soft:#f9fafb;--alto:#b42318;--ver:#175cd3}}
-@media (prefers-color-scheme:dark){{:root{{--ink:#f2f4f7;--ink2:#98a2b3;--rule:#344054;--bg:#0c111d;--soft:#161b26;--alto:#f97066;--ver:#84adff}}}}
-body{{font:15px/1.55 system-ui,sans-serif;color:var(--ink);background:var(--bg);max-width:920px;margin:0 auto;padding:24px 16px}}
-h1{{font-size:1.5rem;margin:.2em 0}} h2{{font-size:1.05rem;margin:1.8em 0 .5em;border-bottom:1px solid var(--rule);padding-bottom:4px}}
-.eye{{font-size:.75rem;letter-spacing:.06em;text-transform:uppercase;color:var(--ink2)}}
-table{{border-collapse:collapse;width:100%;font-size:.88rem}} th,td{{text-align:left;padding:5px 8px;border-bottom:1px solid var(--rule);vertical-align:top}}
-td.n,th.n{{text-align:right;font-variant-numeric:tabular-nums}}
-.caja{{background:var(--soft);border:1px solid var(--rule);border-radius:8px;padding:10px 14px}} .caja.fuerte{{border-left:4px solid var(--alto)}}
-.niv{{display:inline-block;color:#fff;font-size:.7rem;text-transform:uppercase;padding:1px 6px;border-radius:4px;margin-right:4px}}
-.niv.fuerte{{background:var(--alto)}} .niv.verificar{{background:var(--ver)}}
-ul.al li{{margin:.6em 0}} .nota{{font-size:.82rem;color:var(--ink2)}}
-dl{{display:grid;grid-template-columns:max-content 1fr;gap:4px 16px;font-size:.9rem}} dt{{color:var(--ink2)}}
-ol li{{margin:.4em 0}} @media print{{a[href]:after{{content:""}}}}
-</style></head><body>
+    return f"""{estilo.cabeza("Revisión de avalúo · rol " + e(rid))}<body>
 <span class="eye">Revisión de avalúo y contribuciones · uso privado · {dt.date.today():%d-%m-%Y}</span>
 <h1>Rol {e(f"{mz}-{pr}")} · {e(comuna)}</h1>
 {res}

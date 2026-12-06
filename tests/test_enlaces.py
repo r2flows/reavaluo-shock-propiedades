@@ -60,8 +60,8 @@ def test_servicio_enlaza_al_mapa(monkeypatch):
     from src.titulos import app as modapp
 
     importlib.reload(modapp)
-    assert "__ATLAS__" not in modapp.FORM + modapp.FORM_RECLAMO + modapp.PAGINA + modapp.PAGINA_ANCHA
-    for txt in (modapp.FORM, modapp.FORM_RECLAMO, modapp.PAGINA, modapp.PAGINA_ANCHA):
+    assert "__ATLAS__" not in modapp.PAGINA + modapp.PAGINA_ANCHA
+    for txt in (modapp.PAGINA, modapp.PAGINA_ANCHA):
         assert f'href="{URL_ATLAS}"' in txt
     assert f'href="{URL_ATLAS}"' in TestClient(modapp.app).get("/").text
 

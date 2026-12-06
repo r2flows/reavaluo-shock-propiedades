@@ -32,6 +32,7 @@ from pathlib import Path
 
 import polars as pl
 
+from src.titulos import estilo
 from src.etl.common import MARTS, REF, ROOT, STAGING
 
 # En el servicio privado los datos vienen empaquetados (src.titulos.empaquetar) en otra carpeta
@@ -229,21 +230,7 @@ def informe(d: dict, extra: str = "") -> str:
     filas_27 = "".join(f"<tr><td>{ESC[k]}</td><td class=n>{clp(r27.get(f'avaluo_27_{k}'))}</td><td class=n>{clp((r27.get(f'contrib_27_{k}') or 0) * 2) if r27 else '—'}</td></tr>" for k in ("S0", "S2", "S1")) if r27 else "<tr><td colspan=3>Sin estimación (solo se calcula para roles habitacionales y comerciales del modelo).</td></tr>"
     guia = (f"Pedir al {cbr_txt.split(' (')[0]}: <b>copia de inscripción de dominio con vigencia</b>, <b>certificado de hipotecas, gravámenes, interdicciones y prohibiciones</b> (30 años si es para un banco) y "
             f"las <b>{n10} inscripción(es)</b> de los últimos 10 años" + (f", más la inscripción anterior a ese plazo (venta del {ultima_previa[0]:%d-%m-%Y}), que es el título que completa los 10 años." if ultima_previa else "."))
-    return f"""<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Pre-informe de títulos · rol {e(rid)}</title><meta name="robots" content="noindex">
-<style>
-:root{{--ink:#101828;--ink2:#475467;--rule:#eaecf0;--bg:#fff;--soft:#f9fafb}}
-@media (prefers-color-scheme:dark){{:root{{--ink:#f2f4f7;--ink2:#98a2b3;--rule:#344054;--bg:#0c111d;--soft:#161b26}}}}
-body{{font:15px/1.5 system-ui,sans-serif;color:var(--ink);background:var(--bg);max-width:900px;margin:0 auto;padding:24px 16px}}
-h1{{font-size:1.5rem;margin:.2em 0}} h2{{font-size:1.05rem;margin:1.6em 0 .4em;border-bottom:1px solid var(--rule);padding-bottom:4px}}
-.eye{{font-size:.75rem;letter-spacing:.06em;text-transform:uppercase;color:var(--ink2)}}
-table{{border-collapse:collapse;width:100%;font-size:.88rem}} th,td{{text-align:left;padding:5px 8px;border-bottom:1px solid var(--rule);vertical-align:top}}
-td.n,th.n{{text-align:right;font-variant-numeric:tabular-nums}} tr.viejo td{{color:var(--ink2)}}
-.niv{{display:inline-block;color:#fff;font-size:.7rem;text-transform:uppercase;padding:1px 6px;border-radius:4px;margin-right:4px}}
-ul.al li{{margin:.35em 0}} .caja{{background:var(--soft);border:1px solid var(--rule);border-radius:8px;padding:10px 14px}}
-dl{{display:grid;grid-template-columns:max-content 1fr;gap:4px 16px;font-size:.9rem}} dt{{color:var(--ink2)}}
-.pie{{font-size:.8rem;color:var(--ink2);margin-top:2em}}
-</style></head><body>
+    return f"""{estilo.cabeza("Pre-informe de títulos · rol " + e(rid))}<body>
 <span class="eye">Pre-informe de títulos · uso privado · {dt.date.today():%d-%m-%Y}</span>
 <h1>Rol {e(f"{mz}-{pr}")} · {e(comuna)}</h1>
 <p class="caja">{guia}</p>

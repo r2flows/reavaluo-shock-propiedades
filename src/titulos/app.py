@@ -28,6 +28,7 @@ from fastapi.security import HTTPBasic, HTTPBasicCredentials
 
 from src.etl.common import REF, ROOT, URL_ATLAS, nombre_comuna
 from src.titulos import certificados as cert
+from src.titulos import estilo
 from src.producto import expediente as exp
 from src.producto import carpeta as car
 from src.producto import diligencia as dil
@@ -94,7 +95,9 @@ def autenticar(req: Request, cred: HTTPBasicCredentials = Depends(basic)) -> Non
         raise HTTPException(401, "Credenciales inválidas", headers={"WWW-Authenticate": 'Basic realm="Pre-informe de titulos"'})
 
 
-CSP = "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'"
+# Sin scripts. Fuentes de Google (las mismas del atlas) para el sistema de diseño común (src/titulos/estilo.py)
+CSP = ("default-src 'none'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; "
+       "img-src 'self' data:; form-action 'self'; frame-ancestors 'none'")
 # El atlas es una página estática con agregados (sin datos por rol): usa d3 (cdnjs), fuentes de Google y lee sus JSON
 CSP_ATLAS = ("default-src 'none'; script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; "
              "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; "
@@ -120,58 +123,22 @@ def comunas() -> list[str]:
     return sorted(pl.read_csv(REF / "comunas_cut.csv", separator=";")["nombre_mapa"].unique().to_list())
 
 
-FORM = """<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Pre-informe de títulos</title><meta name="robots" content="noindex">
-<style>
-:root{{--ink:#101828;--ink2:#475467;--rule:#d0d5dd;--bg:#fff;--soft:#f9fafb;--acc:#1849a9}}
-@media (prefers-color-scheme:dark){{:root{{--ink:#f2f4f7;--ink2:#98a2b3;--rule:#344054;--bg:#0c111d;--soft:#161b26;--acc:#84adff}}}}
-body{{font:15px/1.5 system-ui,sans-serif;color:var(--ink);background:var(--bg);max-width:640px;margin:0 auto;padding:28px 16px}}
-h1{{font-size:1.4rem}} label{{display:block;font-weight:600;margin:14px 0 4px}} small{{color:var(--ink2);font-weight:400}}
-input,select{{font:inherit;width:100%;box-sizing:border-box;padding:9px 10px;border:1px solid var(--rule);border-radius:8px;background:var(--soft);color:var(--ink)}}
-button{{margin-top:18px;font:inherit;font-weight:600;padding:10px 18px;border:0;border-radius:8px;background:var(--acc);color:#fff;cursor:pointer}}
-.caja{{background:var(--soft);border:1px solid var(--rule);border-radius:8px;padding:10px 14px;font-size:.88rem;color:var(--ink2)}}
-.err{{color:#b42318;font-weight:600}}
-</style></head><body>
-<p><a href="/">← Inicio</a> · <a href="reclamo">Revisión de avalúo para dueños</a> · <a href="terreno">Ficha de terreno</a> · <a href="carpeta">Carpeta para corredores</a> · <a href="oportunidades">Oportunidades</a> · <a href="__ATLAS__">Mapa del avalúo</a></p>
-<h1>Pre-informe de títulos</h1>
-<p class="caja">Ingresa un rol o una dirección del Gran Santiago. Opcional: sube los certificados del Conservador (PDF) para cruzarlos con las transferencias informadas al SII. <b>Los certificados se procesan en memoria y no se guardan.</b></p>
-{error}
-<form method="post" action="informe" enctype="multipart/form-data">
-<label for="comuna">Comuna</label>
-<select id="comuna" name="comuna" required>{opciones}</select>
-<label for="rol">Rol o dirección <small>(rol como manzana-predio, por ejemplo 152-779, o la dirección, por ejemplo «Irarrázaval 366»)</small></label>
-<input id="rol" name="rol" required maxlength="120" autocomplete="off">
-<label for="pdf">Certificados del Conservador <small>(opcional, hasta 8 PDF de 12 MB)</small></label>
-<input id="pdf" name="archivos" type="file" accept="application/pdf" multiple>
-<button type="submit">Generar pre-informe</button>
-</form></body></html>"""
-FORM = FORM.replace("__ATLAS__", URL_ATLAS)
+def _apertura(eyebrow: str, titulo: str, bajada: str, form: str, error: str = "", extra: str = "") -> str:
+    """Página de apertura de una herramienta: encabezado, error (si hay) y el formulario con solo los campos obligatorios."""
+    err = f'<p class="err" role="alert">{html.escape(error)}</p>' if error else ""
+    return PAGINA.format(titulo=html.escape(titulo), cuerpo=f'<p class="eyebrow">{eyebrow}</p><h1>{titulo}</h1><p class="lede">{bajada}</p>{err}{form}{extra}')
 
 
-FORM_RECLAMO = """<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Revisión de avalúo</title><meta name="robots" content="noindex">
-<style>
-:root{{--ink:#101828;--ink2:#475467;--rule:#d0d5dd;--bg:#fff;--soft:#f9fafb;--acc:#1849a9}}
-@media (prefers-color-scheme:dark){{:root{{--ink:#f2f4f7;--ink2:#98a2b3;--rule:#344054;--bg:#0c111d;--soft:#161b26;--acc:#84adff}}}}
-body{{font:15px/1.5 system-ui,sans-serif;color:var(--ink);background:var(--bg);max-width:640px;margin:0 auto;padding:28px 16px}}
-h1{{font-size:1.4rem}} label{{display:block;font-weight:600;margin:14px 0 4px}} small{{color:var(--ink2);font-weight:400}}
-input,select{{font:inherit;width:100%;box-sizing:border-box;padding:9px 10px;border:1px solid var(--rule);border-radius:8px;background:var(--soft);color:var(--ink)}}
-button{{margin-top:18px;font:inherit;font-weight:600;padding:10px 18px;border:0;border-radius:8px;background:var(--acc);color:#fff;cursor:pointer}}
-.caja{{background:var(--soft);border:1px solid var(--rule);border-radius:8px;padding:10px 14px;font-size:.88rem;color:var(--ink2)}}
-.err{{color:#b42318;font-weight:600}}
-</style></head><body>
-<p><a href="/">← Inicio</a> · <a href="terreno">Ficha de terreno</a> · <a href="__ATLAS__">Mapa del avalúo</a></p>
-<h1>Revisión de avalúo y contribuciones 2027</h1>
-<p class="caja">Para dueños: cuánto pagaría en 2027 en tres escenarios, si hay indicios de error técnico en su avalúo (superficie, clasificación o cálculo), ventas comparables y cómo reclamar.</p>
-{error}
-<form method="post" action="reclamo" enctype="multipart/form-data">
-<label for="comuna">Comuna</label>
-<select id="comuna" name="comuna" required>{opciones}</select>
-<label for="rol">Rol o dirección <small>(rol como manzana-predio, por ejemplo 152-779, o la dirección, por ejemplo «Irarrázaval 366»)</small></label>
-<input id="rol" name="rol" required maxlength="120" autocomplete="off">
-<button type="submit">Revisar avalúo</button>
-</form></body></html>"""
-FORM_RECLAMO = FORM_RECLAMO.replace("__ATLAS__", URL_ATLAS)
+def _form_por_nombre(accion: str, boton: str, comuna: str | None = None, rol: str = "") -> str:
+    """Pre-informe y revisión de avalúo: la comuna va por nombre (Santiago agrupa sus tres códigos SII)."""
+    return estilo.formulario(accion, "comuna", [(c, c) for c in comunas()], comuna, "rol", rol, "Ej.: 152-779 o Irarrázaval 366", boton)
+
+
+TXT_TITULOS = ("Para revisar títulos", "Pre-informe de títulos",
+               "Las transferencias de la propiedad informadas al SII, su historia en el catastro y las alertas para el estudio de títulos.")
+TXT_RECLAMO = ("Para dueños", "Revisión de avalúo y contribuciones 2027",
+               "Cuánto pagarías de contribuciones en 2027 en tres escenarios, si hay indicios de error técnico en tu avalúo, "
+               "ventas comparables de tu barrio y cómo reclamar.")
 
 
 @app.get("/salud", response_class=PlainTextResponse)
@@ -222,8 +189,7 @@ def mapa_datos(nombre: str) -> FileResponse:
 
 @app.get("/titulos", response_class=HTMLResponse, dependencies=[Depends(limitar)])
 def inicio(error: str = "") -> str:
-    ops = "".join(f"<option>{html.escape(c)}</option>" for c in comunas())
-    return FORM.format(opciones=ops, error=f'<p class="err">{html.escape(error)}</p>' if error else "")
+    return _apertura(*TXT_TITULOS, _form_por_nombre("informe", "Ver pre-informe"), error)
 
 
 @app.post("/informe", response_class=HTMLResponse, dependencies=[Depends(limitar)])
@@ -256,8 +222,7 @@ async def informe(request: Request, rol: str = Form(...), comuna: str = Form(...
         del datos
         extra = cert.seccion_html(lecturas, cert.cruzar(lecturas, d["rol_id"], d["transf"]))
         del lecturas
-    cuerpo = pi.informe(d, extra).replace("<body>", '<body><p><a href="titulos">← Otro rol</a></p>', 1)
-    return HTMLResponse(cuerpo)
+    return HTMLResponse(estilo.informe(pi.informe(d, extra), "titulos"))
 
 
 def _por_direccion(rol: str, comuna: str, accion: str, titulo: str, con_archivos: bool, volver) -> tuple[list[str] | None, HTMLResponse | None]:
@@ -279,7 +244,7 @@ def _por_direccion(rol: str, comuna: str, accion: str, titulo: str, con_archivos
         return [res["rol_id"][0]], None
     filas = "".join(
         f'<tr><td>{html.escape(r["direccion"] or "—")}</td><td>{html.escape(r["rol_id"])}</td><td>{html.escape(pi.DESTINOS.get(r["destino"], r["destino"] or "—"))}</td>'
-        f'<td><form class="inline" method="post" action="{accion}" enctype="multipart/form-data"><input type="hidden" name="comuna" value="{html.escape(comuna)}">'
+        f'<td><form class="inline" method="post" action="{accion}"><input type="hidden" name="comuna" value="{html.escape(comuna)}">'
         f'<input type="hidden" name="rol" value="{html.escape(r["rol_id"].split("-", 1)[1])}"><input type="hidden" name="rid" value="{html.escape(r["rol_id"])}"><button>Elegir</button></form></td></tr>'
         for r in res.head(ter.MAX_RESULTADOS).iter_rows(named=True))
     aviso = "<p class='nota'>Los certificados no se trasladan a este paso (no se guardan): adjúntelos de nuevo con el rol elegido si los necesita.</p>" if con_archivos else ""
@@ -292,8 +257,7 @@ def _por_direccion(rol: str, comuna: str, accion: str, titulo: str, con_archivos
 
 @app.get("/reclamo", response_class=HTMLResponse, dependencies=[Depends(limitar)])
 def reclamo_inicio(error: str = "") -> str:
-    ops = "".join(f"<option>{html.escape(c)}</option>" for c in comunas())
-    return FORM_RECLAMO.format(opciones=ops, error=f'<p class="err">{html.escape(error)}</p>' if error else "")
+    return _apertura(*TXT_RECLAMO, _form_por_nombre("reclamo", "Revisar mi avalúo"), error)
 
 
 @app.post("/reclamo", response_class=HTMLResponse, dependencies=[Depends(limitar)])
@@ -315,42 +279,38 @@ def reclamo(rol: str = Form(...), comuna: str = Form(...), rid: str = Form("")) 
     d = exp.leer(cands)
     if d is None:
         return HTMLResponse(reclamo_inicio(f"El rol {rol} de {comuna} no está en el catastro 2021–2026 del Gran Santiago."), status_code=404)
-    return HTMLResponse(exp.informe(d).replace("<body>", '<body><p><a href="reclamo">← Otro rol</a></p>', 1))
+    return HTMLResponse(estilo.informe(exp.informe(d), "reclamo"))
 
 
-PAGINA = """<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{titulo}</title><meta name="robots" content="noindex">
-<style>
-:root{{--ink:#101828;--ink2:#475467;--rule:#d0d5dd;--bg:#fff;--soft:#f9fafb;--acc:#1849a9}}
-@media (prefers-color-scheme:dark){{:root{{--ink:#f2f4f7;--ink2:#98a2b3;--rule:#344054;--bg:#0c111d;--soft:#161b26;--acc:#84adff}}}}
-body{{font:15px/1.5 system-ui,sans-serif;color:var(--ink);background:var(--bg);max-width:760px;margin:0 auto;padding:28px 16px}}
-h1{{font-size:1.4rem}} h2{{font-size:1.05rem;margin:1.6em 0 .4em;border-bottom:1px solid var(--rule);padding-bottom:4px}}
-label{{display:block;font-weight:600;margin:14px 0 4px}} small{{color:var(--ink2);font-weight:400}}
-input,select{{font:inherit;width:100%;box-sizing:border-box;padding:9px 10px;border:1px solid var(--rule);border-radius:8px;background:var(--soft);color:var(--ink)}}
-button{{font:inherit;font-weight:600;padding:8px 14px;border:0;border-radius:8px;background:var(--acc);color:#fff;cursor:pointer}}
-form.inline{{display:inline}} form.inline button{{padding:4px 10px;font-size:.85rem}}
-table{{border-collapse:collapse;width:100%;font-size:.88rem}} th,td{{text-align:left;padding:5px 8px;border-bottom:1px solid var(--rule);vertical-align:top}}
-td.n,th.n{{text-align:right;font-variant-numeric:tabular-nums}}
-dl{{display:grid;grid-template-columns:max-content 1fr;gap:4px 16px;font-size:.9rem}} dt{{color:var(--ink2)}}
-.caja{{background:var(--soft);border:1px solid var(--rule);border-radius:8px;padding:10px 14px;font-size:.88rem;color:var(--ink2)}}
-.nota{{font-size:.82rem;color:var(--ink2)}} .err{{color:#b42318;font-weight:600}}
-.niv{{display:inline-block;color:#fff;font-size:.7rem;text-transform:uppercase;padding:1px 6px;border-radius:4px;margin-right:4px;white-space:nowrap}} ul.al li{{margin:.4em 0}}
-</style></head><body><p><a href="/">Inicio</a> · <a href="__ATLAS__">Mapa del avalúo</a> · <a href="reclamo">Revisión de avalúo 2027</a> · <a href="carpeta">Carpeta para corredores</a> · <a href="terreno">Ficha de terreno</a> · <a href="oportunidades">Oportunidades</a> · <a href="titulos">Pre-informe de títulos</a></p>{cuerpo}</body></html>"""
-PAGINA = PAGINA.replace("__ATLAS__", URL_ATLAS)
+PAGINA = estilo.plantilla()
+PAGINA_ANCHA = estilo.plantilla(ancho=True)
 
-PORTADA = f"""<h1>Avalúo y propiedades · Gran Santiago</h1>
-<p class="caja">Herramientas con datos públicos del SII (catastro, avalúos y compraventas). Las consultas son por rol o dirección; no se guardan datos personales.</p>
-<h2><a href="{URL_ATLAS}">Mapa del avalúo →</a></h2>
-<p>Las 34 comunas y sus microbarrios: alza de contribuciones con el reavalúo 2027, avalúo frente a precio de venta, precios y oportunidades. Solo cifras agregadas.</p>
-<h2>Para dueños</h2>
-<p><a href="reclamo">Revisión de avalúo y contribuciones 2027 →</a><br><span class="nota">Cuánto pagaría en 2027 en tres escenarios, indicios de error en el avalúo, ventas comparables y cómo reclamar.</span></p>
-<h2>Para corredores y brokers</h2>
-<p><a href="carpeta">Carpeta de la propiedad →</a><br><span class="nota">Ficha, comparables, riesgos y documentos a pedir de un rol, en una sola página.</span></p>
-<h2>Para quienes buscan terreno o desarrollan</h2>
-<p><a href="oportunidades">Oportunidades por comuna →</a><br><span class="nota">Casas con probabilidad medible de redesarrollarse o ampliarse en 4 años.</span></p>
-<p><a href="terreno">Ficha de terreno →</a><br><span class="nota">Urbano o rural según el SII, clases de suelo, superficie, avalúo y contribución.</span></p>
-<h2>Para revisar títulos</h2>
-<p><a href="titulos">Pre-informe de títulos →</a><br><span class="nota">Transferencias informadas al SII por rol, y lectura de certificados del Conservador (se procesan en memoria y no se guardan).</span></p>"""
+
+def _tarjeta(href: str, icono: str, quien: str, titulo: str, texto: str, clase: str = "") -> str:
+    return (f'<a href="{href}"{f" class={chr(34)}{clase}{chr(34)}" if clase else ""}>{estilo.ICONOS[icono]}<span class="quien">{quien}</span>'
+            f'<strong>{titulo}</strong><span class="d">{texto}</span></a>')
+
+
+PORTADA = ('<p class="eyebrow">Gran Santiago · datos públicos del SII</p>'
+           '<h1>La información de cada propiedad, lista para usar</h1>'
+           '<p class="lede">Avalúos, contribuciones, compraventas reales y catastro de todas las propiedades del Gran Santiago, '
+           'ordenados para dueños, corredores y quienes buscan terreno. Busca por rol o por dirección.</p>'
+           '<div class="herr">'
+           + _tarjeta(URL_ATLAS, "mapa", "Para empezar", "Mapa del avalúo",
+                      "Las 34 comunas y sus microbarrios: cuánto subirían las contribuciones en 2027, precio frente a avalúo y oportunidades.", "destacada")
+           + _tarjeta("reclamo", "casa", "Dueños", "Revisión de avalúo 2027",
+                      "Cuánto pagarías en 2027, si hay indicios de error en tu avalúo y cómo reclamar.")
+           + _tarjeta("carpeta", "carpeta", "Corredores y brokers", "Carpeta de la propiedad",
+                      "Ficha, comparables, riesgos y documentos a pedir, lista para imprimir.")
+           + _tarjeta("terreno", "terreno", "Compradores de terreno", "Ficha de terreno",
+                      "Urbano o rural según el SII, suelos, superficie, contribución y riesgos.")
+           + _tarjeta("oportunidades", "grafico", "Inversionistas y desarrolladores", "Oportunidades por comuna",
+                      "Casas con probabilidad medible de redesarrollarse o ampliarse en 4 años.")
+           + _tarjeta("titulos", "titulos", "Abogados", "Pre-informe de títulos",
+                      "Transferencias informadas al SII y alertas para el estudio de títulos.")
+           + '</div><p class="pie">Fuentes: catastro y avalúos del SII, compraventas declaradas al SII (formulario 2890) y UF del SII. '
+           'Las consultas no se registran y no se guardan datos personales. Las cifras son referenciales: no reemplazan una tasación, '
+           'un estudio de títulos ni una asesoría tributaria.</p>')
 
 
 def _comunas_terreno() -> list[tuple[int, str]]:
@@ -358,19 +318,21 @@ def _comunas_terreno() -> list[tuple[int, str]]:
     return [(int(k), nombre_comuna(k, n)) for k, n in zip(c["cod_comuna"], c["nombre_sii"])]
 
 
-def _form_terreno(error: str = "", cod: int | None = None, q: str = "") -> str:
-    ops = "".join(f'<option value="{k}"{" selected" if k == cod else ""}>{html.escape(n)}</option>' for k, n in _comunas_terreno())
-    err = f'<p class="err">{html.escape(error)}</p>' if error else ""
-    return (f"<h1>Ficha de terreno</h1><p class='caja'>Busque por rol (manzana-predio) o por dirección. Muestra si el predio es urbano o rural según el SII, "
-            f"sus clases de suelo si es agrícola, superficie, avalúo y contribución. Gran Santiago: catastro 2026-2S; resto de la Región Metropolitana: predios agrícolas del catastro 2022-1S.</p>{err}"
-            f'<form method="post" action="terreno"><label for="cod">Comuna</label><select id="cod" name="cod" required>{ops}</select>'
-            f'<label for="q">Rol o dirección <small>(por ejemplo 1035-64, o «Los Héroes parcela 39»)</small></label>'
-            f'<input id="q" name="q" required maxlength="120" value="{html.escape(q)}" autocomplete="off"><p><button type="submit">Buscar</button></p></form>')
+TXT_TERRENO = ("Para compradores de terreno", "Ficha de terreno",
+               "Si el predio es urbano o rural según el SII, sus clases de suelo, superficie, avalúo, contribución y los riesgos a revisar antes de comprar.")
+NOTA_TERRENO = ("<p class='nota'>Gran Santiago: catastro 2026-2S. Resto de la Región Metropolitana: predios agrícolas del catastro 2022-1S.</p>")
+
+
+def _form_terreno(error: str = "", cod: int | None = None, q: str = "", extra: str = "") -> str:
+    """Página de apertura de la ficha de terreno (cuerpo completo), con resultados opcionales debajo (`extra`)."""
+    ops = [(str(k), n) for k, n in _comunas_terreno()]
+    form = estilo.formulario("terreno", "cod", ops, str(cod) if cod else None, "q", q, "Ej.: 1035-64 o Los Héroes parcela 39", "Ver ficha")
+    return _apertura(*TXT_TERRENO, form, error, NOTA_TERRENO + extra)
 
 
 @app.get("/terreno", response_class=HTMLResponse, dependencies=[Depends(limitar)])
 def terreno_inicio() -> str:
-    return PAGINA.format(titulo="Ficha de terreno", cuerpo=_form_terreno())
+    return _form_terreno()
 
 
 @app.post("/terreno", response_class=HTMLResponse, dependencies=[Depends(limitar)])
@@ -379,13 +341,13 @@ def terreno(cod: int = Form(...), q: str = Form(...)) -> HTMLResponse:
 
     nombres = dict(_comunas_terreno())
     if cod not in nombres:
-        return HTMLResponse(PAGINA.format(titulo="Ficha de terreno", cuerpo=_form_terreno("Comuna sin datos.", None, q)), status_code=400)
+        return HTMLResponse((_form_terreno("Comuna sin datos.", None, q)), status_code=400)
     q = q.strip()[:120]
     if re.fullmatch(r"\d{1,5}-\d{1,5}", q):
         m, p = q.split("-")
         d = ter.ficha(f"{cod}-{int(m)}-{int(p)}")
         if d is None:
-            return HTMLResponse(PAGINA.format(titulo="Ficha de terreno", cuerpo=_form_terreno(f"El rol {q} no está en los datos de {nombres[cod]}.", cod, q)), status_code=404)
+            return HTMLResponse((_form_terreno(f"El rol {q} no está en los datos de {nombres[cod]}.", cod, q)), status_code=404)
         extra = ""
         import polars as pl
 
@@ -397,39 +359,38 @@ def terreno(cod: int = Form(...), q: str = Form(...)) -> HTMLResponse:
             campos = f'<input type="hidden" name="comuna" value="{html.escape(cut[0])}"><input type="hidden" name="rol" value="{int(m)}-{int(p)}">'
             extra = (f'<form class="inline" method="post" action="informe">{campos}<button>Pre-informe de títulos</button></form> '
                      f'<form class="inline" method="post" action="reclamo">{campos}<button>Revisión de avalúo 2027</button></form>')
-        boton = (f'<form class="inline" method="post" action="carpeta" enctype="multipart/form-data"><input type="hidden" name="cod" value="{cod}">'
+        boton = (f'<form class="inline" method="post" action="carpeta"><input type="hidden" name="cod" value="{cod}">'
                  f'<input type="hidden" name="rol" value="{int(m)}-{int(p)}"><button>Carpeta para corredores (PDF)</button></form> ')
         extra = "<h2>Más sobre este rol</h2>" + boton + extra
-        return HTMLResponse(PAGINA.format(titulo=f"Terreno · rol {d['rol_id']}", cuerpo=ter.html_ficha(d, nombres[cod]) + dil.html_seccion(dil.evaluar(dil.cargar(d))) + extra))
+        volver = "<p class='volver'><a href='terreno'>← Otra propiedad</a></p>"
+        return HTMLResponse(PAGINA.format(titulo=f"Terreno · rol {d['rol_id']}", cuerpo=volver + ter.html_ficha(d, nombres[cod]) + dil.html_seccion(dil.evaluar(dil.cargar(d))) + extra))
     res = ter.buscar(cod, q)
     if not res.height:
-        return HTMLResponse(PAGINA.format(titulo="Ficha de terreno", cuerpo=_form_terreno(f"Sin resultados para «{q}» en {nombres[cod]}. Pruebe con menos palabras o solo el nombre de la calle y el número.", cod, q)), status_code=404)
+        return HTMLResponse((_form_terreno(f"Sin resultados para «{q}» en {nombres[cod]}. Pruebe con menos palabras o solo el nombre de la calle y el número.", cod, q)), status_code=404)
     filas = "".join(
         f'<tr><td>{html.escape(r["direccion"] or "—")}</td><td>{html.escape(r["rol_id"])}</td><td>{html.escape(pi.DESTINOS.get(r["destino"], r["destino"] or "—"))}</td><td>{html.escape(ter.ubicacion(r["cod_ubicacion"])[0].split(" (")[0])}</td>'
         f'<td><form class="inline" method="post" action="terreno"><input type="hidden" name="cod" value="{cod}"><input type="hidden" name="q" value="{html.escape(r["rol_id"].split("-", 1)[1])}"><button>Ver ficha</button></form></td></tr>'
         for r in res.iter_rows(named=True)
     )
-    cuerpo = _form_terreno("", cod, q) + (f"<h2>{res.height} resultado(s){' (se muestran los primeros 30)' if res.height >= ter.MAX_RESULTADOS else ''}</h2>"
-                                           f"<table><thead><tr><th>Dirección</th><th>Rol</th><th>Destino</th><th>Ubicación SII</th><th></th></tr></thead><tbody>{filas}</tbody></table>")
-    return HTMLResponse(PAGINA.format(titulo="Ficha de terreno", cuerpo=cuerpo))
+    return HTMLResponse(_form_terreno("", cod, q, f"<h2>{res.height} resultado(s){' (se muestran los primeros 30)' if res.height >= ter.MAX_RESULTADOS else ''}</h2>"
+                                             f"<table><thead><tr><th>Dirección</th><th>Rol</th><th>Destino</th><th>Ubicación SII</th><th></th></tr></thead><tbody>{filas}</tbody></table>"))
 
 
-def _form_carpeta(error: str = "", cod: int | None = None, rol: str = "", corredora: str = "") -> str:
-    ops = "".join(f'<option value="{k}"{" selected" if k == cod else ""}>{html.escape(n)}</option>' for k, n in _comunas_terreno())
-    err = f'<p class="err">{html.escape(error)}</p>' if error else ""
-    return (f"<h1>Carpeta de la propiedad</h1><p class='caja'>Para corredores y brokers: identificación, antifraude, historia de transferencias, valor, riesgos y trámites por organismo de una propiedad, "
-            f"en un documento que se imprime o guarda como PDF. Puede buscarla por rol o por dirección.</p>{err}"
-            f'<form method="post" action="carpeta" enctype="multipart/form-data"><label for="cod">Comuna</label><select id="cod" name="cod" required>{ops}</select>'
-            f'<label for="rol">Rol o dirección <small>(rol como manzana-predio, por ejemplo 1035-64, o la dirección, por ejemplo «Los Héroes parcela 39»)</small></label><input id="rol" name="rol" required maxlength="120" value="{html.escape(rol)}" autocomplete="off">'
-            f'<label for="corredora">Preparado por <small>(opcional: nombre de la corredora, aparece en el encabezado)</small></label><input id="corredora" name="corredora" maxlength="80" value="{html.escape(corredora)}">'
-            f'<label for="rut">RUT del vendedor <small>(opcional: se compara con el certificado de dominio, en memoria; no se guarda)</small></label><input id="rut" name="rut" maxlength="14" autocomplete="off">'
-            f'<label for="pdf">Certificados del Conservador <small>(opcional: dominio vigente y gravámenes, hasta 8 PDF de 12 MB; se procesan en memoria y no se guardan)</small></label>'
-            f'<input id="pdf" name="archivos" type="file" accept="application/pdf" multiple><p><button type="submit">Armar carpeta</button></p></form>')
+TXT_CARPETA = ("Para corredores y brokers", "Carpeta de la propiedad",
+               "Identificación, historia de transferencias, valor, riesgos y documentos a pedir de una propiedad, "
+               "en un documento listo para imprimir o guardar como PDF.")
+
+
+def _form_carpeta(error: str = "", cod: int | None = None, rol: str = "", corredora: str = "", extra: str = "") -> str:
+    """Página de apertura de la carpeta: solo comuna y rol o dirección. `corredora` se conserva por compatibilidad (no se pide)."""
+    ops = [(str(k), n) for k, n in _comunas_terreno()]
+    form = estilo.formulario("carpeta", "cod", ops, str(cod) if cod else None, "rol", rol, "Ej.: 1035-64 o Los Héroes parcela 39", "Armar carpeta")
+    return _apertura(*TXT_CARPETA, form, error, extra)
 
 
 @app.get("/carpeta", response_class=HTMLResponse, dependencies=[Depends(limitar)])
 def carpeta_inicio() -> str:
-    return PAGINA.format(titulo="Carpeta de la propiedad", cuerpo=_form_carpeta())
+    return _form_carpeta()
 
 
 @app.post("/carpeta", response_class=HTMLResponse, dependencies=[Depends(limitar)])
@@ -440,22 +401,21 @@ async def carpeta(request: Request, cod: int = Form(...), rol: str = Form(...), 
     nombres = dict(_comunas_terreno())
     rol = rol.strip()[:120]
     if cod not in nombres or not rol:
-        return HTMLResponse(PAGINA.format(titulo="Carpeta de la propiedad", cuerpo=_form_carpeta("Elija la comuna e ingrese un rol o una dirección.", cod, rol, corredora)), status_code=400)
+        return HTMLResponse((_form_carpeta("Elija la comuna e ingrese un rol o una dirección.", cod, rol, corredora)), status_code=400)
     if not re.fullmatch(r"\d{1,5}-\d{1,5}", rol):
         # Dirección → rol con el buscador de la ficha de terreno. Con un solo resultado se arma la carpeta directo.
         res = ter.buscar(cod, rol)
         if not res.height:
-            return HTMLResponse(PAGINA.format(titulo="Carpeta de la propiedad", cuerpo=_form_carpeta(f"Sin resultados para «{rol}» en {nombres[cod]}. Pruebe con el nombre de la calle y el número, o con el rol.", cod, rol, corredora)), status_code=404)
+            return HTMLResponse((_form_carpeta(f"Sin resultados para «{rol}» en {nombres[cod]}. Pruebe con el nombre de la calle y el número, o con el rol.", cod, rol, corredora)), status_code=404)
         if res.height > 1:
             filas = "".join(
                 f'<tr><td>{html.escape(r["direccion"] or "—")}</td><td>{html.escape(r["rol_id"])}</td><td>{html.escape(pi.DESTINOS.get(r["destino"], r["destino"] or "—"))}</td>'
-                f'<td><form class="inline" method="post" action="carpeta" enctype="multipart/form-data"><input type="hidden" name="cod" value="{cod}">'
+                f'<td><form class="inline" method="post" action="carpeta"><input type="hidden" name="cod" value="{cod}">'
                 f'<input type="hidden" name="rol" value="{html.escape(r["rol_id"].split("-", 1)[1])}"><input type="hidden" name="corredora" value="{html.escape(corredora[:80])}"><button>Armar carpeta</button></form></td></tr>'
                 for r in res.iter_rows(named=True))
             aviso = "<p class='nota'>El RUT del vendedor y los certificados no se trasladan a este paso (no se guardan): vuelva a ingresarlos en el formulario con el rol elegido si los necesita.</p>" if (rut.strip() or any(a.filename for a in archivos)) else ""
-            cuerpo = _form_carpeta("", cod, rol, corredora) + (f"<h2>{res.height} propiedad(es) coinciden con «{html.escape(rol)}»{' (se muestran las primeras 30)' if res.height >= ter.MAX_RESULTADOS else ''}</h2>{aviso}"
-                                                               f"<table><thead><tr><th>Dirección</th><th>Rol</th><th>Destino</th><th></th></tr></thead><tbody>{filas}</tbody></table>")
-            return HTMLResponse(PAGINA.format(titulo="Carpeta de la propiedad", cuerpo=cuerpo))
+            return HTMLResponse(_form_carpeta("", cod, rol, corredora, f"<h2>{res.height} propiedad(es) coinciden con «{html.escape(rol)}»{' (se muestran las primeras 30)' if res.height >= ter.MAX_RESULTADOS else ''}</h2>{aviso}"
+                                                         f"<table><thead><tr><th>Dirección</th><th>Rol</th><th>Destino</th><th></th></tr></thead><tbody>{filas}</tbody></table>"))
         rol = res["rol_id"][0].split("-", 1)[1]
     m, p = rol.split("-")
     lecturas = None
@@ -468,22 +428,8 @@ async def carpeta(request: Request, cod: int = Form(...), rol: str = Form(...), 
     cuerpo = car.armar(f"{cod}-{int(m)}-{int(p)}", nombres[cod], corredora.strip()[:80], lecturas, rut.strip() or None)
     del lecturas, rut
     if cuerpo is None:
-        return HTMLResponse(PAGINA.format(titulo="Carpeta de la propiedad", cuerpo=_form_carpeta(f"El rol {rol} no está en los datos de {nombres[cod]}.", cod, rol, corredora)), status_code=404)
-    return HTMLResponse(cuerpo)
-
-
-PAGINA_ANCHA = PAGINA.replace("max-width:760px", "max-width:1240px").replace(
-    "</style>",
-    """.kpis{{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:16px 0}} .kpis div{{background:var(--soft);border:1px solid var(--rule);border-radius:8px;padding:10px 12px}}
-.kpis b{{display:block;font-size:1.4rem;font-variant-numeric:tabular-nums}} .kpis span{{font-size:.8rem;color:var(--ink2)}}
-.filtros{{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:end;background:var(--soft);border:1px solid var(--rule);border-radius:8px;padding:10px 12px;margin-bottom:16px}}
-.filtros label{{margin:0;font-size:.8rem;font-weight:600;display:flex;flex-direction:column;gap:4px}} .filtros select,.filtros input{{width:auto;min-width:120px;padding:6px 8px}}
-.filtros .chk{{flex-direction:row;align-items:center;font-weight:400}} .filtros .chk input{{min-width:0}}
-.vista{{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:20px;align-items:start}} .mapa{{width:100%;height:auto;background:var(--soft);border-radius:8px}}
-@media (max-width:1000px){{.vista{{grid-template-columns:1fr}} .kpis{{grid-template-columns:repeat(2,1fr)}}}}
-@media (max-width:640px){{body{{overflow-wrap:anywhere}} table.lista,table.lista tbody{{display:block;width:100%}} .filtros select,.filtros input{{max-width:100%}} .filtros label{{max-width:100%}} table.lista thead{{display:none}} table.lista tr{{display:block;border:1px solid var(--rule);border-radius:8px;margin:0 0 10px;padding:6px}}
-table.lista td{{display:block;border:0;padding:3px 6px}} table.lista td.n{{text-align:left}} table.lista td[data-l]:not([data-l=''])::before{{content:attr(data-l) " · ";color:var(--ink2);font-size:.75rem}}}}
-</style>""")
+        return HTMLResponse((_form_carpeta(f"El rol {rol} no está en los datos de {nombres[cod]}.", cod, rol, corredora)), status_code=404)
+    return HTMLResponse(estilo.informe(cuerpo, "carpeta"))
 
 
 @app.get("/oportunidades", response_class=HTMLResponse, dependencies=[Depends(limitar)])
@@ -495,9 +441,10 @@ def oportunidades(cod: int | None = None, tipo: str = "desarrollo", nivel: str =
     nombres = dict(lista)
     ops = "".join(f'<option value="{k}"{" selected" if k == cod else ""}>{html.escape(n)}</option>' for k, n in lista)
     if cod is None or cod not in nombres:
-        cuerpo = ("<h1>Oportunidades por comuna</h1><p class='caja'>Casas con probabilidad medible de redesarrollarse o ampliarse en 4 años, y viviendas con indicio de error de avalúo. "
-                  "Elija una comuna para ver su mapa y el listado.</p>"
-                  f"<form method='get' action='oportunidades' class='filtros'><label>Comuna<select name='cod'>{ops}</select></label><button type='submit'>Ver</button></form>"
+        cuerpo = ("<p class='eyebrow'>Para inversionistas y desarrolladores</p><h1>Oportunidades por comuna</h1>"
+                  "<p class='lede'>Casas con probabilidad medible de redesarrollarse o ampliarse en 4 años, y viviendas con indicio de error de avalúo. "
+                  "Elige una comuna para ver su mapa y el listado.</p>"
+                  f"<form method='get' action='oportunidades' class='filtros'><label>Comuna<select name='cod' required><option value='' disabled selected>Elige la comuna</option>{ops}</select></label><button type='submit'>Ver comuna</button></form>"
                   + opui.resumen_comunas())
         return HTMLResponse(PAGINA_ANCHA.format(titulo="Oportunidades", cuerpo=cuerpo))
     f = opui.Filtros(
@@ -510,7 +457,7 @@ def oportunidades(cod: int | None = None, tipo: str = "desarrollo", nivel: str =
     )
     mapa = opui.enlace_mapa(cod)
     ver_mapa = f" · <a href='{html.escape(mapa)}'>Ver {html.escape(nombres[cod])} en el mapa del avalúo →</a>" if mapa else ""
-    cuerpo = f"<p><a href='oportunidades'>← Todas las comunas</a>{ver_mapa}</p>" + opui.html_vista(cod, nombres[cod], f, ops)
+    cuerpo = f"<p class='volver'><a href='oportunidades'>← Todas las comunas</a>{ver_mapa}</p>" + opui.html_vista(cod, nombres[cod], f, ops)
     return HTMLResponse(PAGINA_ANCHA.format(titulo=f"Oportunidades · {nombres[cod]}", cuerpo=cuerpo))
 
 
