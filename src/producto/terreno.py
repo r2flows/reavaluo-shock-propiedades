@@ -49,6 +49,20 @@ SINONIMOS = [  # formas en que la gente escribe → patrón que calza con las ab
     (("SANTO", "STO"), r"(STO|SANTO)\.?"),
     (("SAN",), r"(SAN|S)\.?"),
     (("GENERAL", "GRAL"), r"(GRAL|GENERAL)\.?"),
+    # Títulos y nombres que el catastro del SII abrevia (frecuentes en las direcciones del Gran Santiago)
+    (("PRESIDENTE", "PDTE", "PTE"), r"(PDTE|PTE|PRESIDENTE)\.?"),
+    (("FRANCISCO", "FCO"), r"(FCO|FRANCISCO)\.?"),
+    (("DOCTOR", "DR"), r"(DR|DOCTOR)\.?"),
+    (("LIBERTADOR", "LIB"), r"(LIB|LIBERTADOR)\.?"),
+    (("CAPITAN", "CAP", "CAPT"), r"(CAPT|CAP|CAPITAN)\.?"),
+    (("PROFESOR", "PROF"), r"(PROF|PROFESOR)\.?"),
+    (("INGENIERO", "ING"), r"(ING|INGENIERO)\.?"),
+    (("ALMIRANTE", "ALM", "ALTE"), r"(ALTE|ALM|ALMIRANTE)\.?"),
+    (("CORONEL", "CNEL", "CRNEL"), r"(CRNEL|CNEL|CORONEL)\.?"),
+    (("TENIENTE", "TTE"), r"(TTE|TENIENTE)\.?"),
+    (("COMANDANTE", "CMDTE", "CDTE"), r"(CMDTE|CDTE|COMANDANTE)\.?"),
+    (("MARISCAL", "MCAL"), r"(MCAL|MARISCAL)\.?"),
+    (("MONSENOR", "MONSEÑOR", "MONS"), r"(MONS|MONSENOR|MONSEÑOR)\.?"),
 ]
 VACIAS = {"DE", "DEL", "LA", "LAS", "LOS", "EL", "Y", "CALLE", "N", "NO", "NRO", "NUMERO"}
 MAX_RESULTADOS = 30
@@ -62,21 +76,34 @@ def normalizar(s: str) -> str:
 
 def patrones(consulta: str) -> list[str]:
     """Un patrón regex por palabra de la consulta (todas deben calzar)."""
+    return [con_inicial for con_inicial, _ in patrones_con_inicial(consulta)]
+
+
+def patrones_con_inicial(consulta: str) -> list[tuple[str, str | None]]:
+    """Por palabra: (patrón que también acepta la inicial, patrón completo o None si la palabra no admite inicial).
+
+    El catastro abrevia nombres de calles: «POETA V.HUIDOBRO», «J MANUEL INFANTE». Un nombre propio de 3 o más
+    letras calza también con su inicial suelta (Vicente → «V»). Los tipos de vía y los sinónimos no usan inicial
+    («avenida» no calza con una «A» suelta) y los números deben calzar enteros."""
     out = []
     for w in normalizar(consulta).split():
         if w in VACIAS:
             continue
         if w.isdigit():
-            out.append(rf"(^|[^0-9])0*{int(w)}([^0-9]|$)")
+            out.append((rf"(^|[^0-9])0*{int(w)}([^0-9]|$)", None))
             continue
-        pat = next((p for formas, p in SINONIMOS if w in formas), re.escape(w))
-        out.append(rf"(^|[^A-ZÑ]){pat}")
+        sin = next((p for formas, p in SINONIMOS if w in formas), None)
+        if sin is not None or len(w) < 3:
+            out.append((rf"(^|[^A-ZÑ]){sin or re.escape(w)}", None))
+            continue
+        completo = rf"(^|[^A-ZÑ]){re.escape(w)}"
+        out.append((rf"(^|[^A-ZÑ])({re.escape(w)}|{re.escape(w[0])}([^A-ZÑ]|$))", completo))
     return out
 
 
 def buscar_en(df: pl.DataFrame, consulta: str, limite: int = MAX_RESULTADOS) -> pl.DataFrame:
     """df: rol_id, direccion, … Devuelve las filas cuya dirección normalizada calza con todas las palabras."""
-    ps = patrones(consulta)
+    ps = patrones_con_inicial(consulta)
     if not ps:
         return df.head(0)
     d = df.with_columns(
@@ -84,12 +111,20 @@ def buscar_en(df: pl.DataFrame, consulta: str, limite: int = MAX_RESULTADOS) -> 
         .str.replace_all("[ÁÀ]", "A").str.replace_all("[ÉÈ]", "E").str.replace_all("[ÍÌ]", "I").str.replace_all("[ÓÒ]", "O").str.replace_all("[ÚÙÜ]", "U")
         .str.replace_all(r"[^\wÑ]+", " ").alias("_dir")
     )
-    for p in ps:
+    for p, _ in ps:
         d = d.filter(pl.col("_dir").str.contains(p))
-    # Primero las direcciones que contienen la consulta tal cual (p. ej. "IRARRAZAVAL 366" antes que "… BD 366")
+    completos = [c for _, c in ps if c]
+    if completos:
+        # Al menos un nombre propio debe calzar completo (si no, «Juan Pérez 12» calzaría con cualquier «J P 12»)
+        d = d.filter(pl.any_horizontal([pl.col("_dir").str.contains(c) for c in completos]))
+    # Orden: primero la consulta tal cual («IRARRAZAVAL 366» antes que «… BD 366»), luego las que usan menos iniciales
     exacta = normalizar(consulta)
-    return (d.with_columns((~pl.col("_dir").str.contains(exacta, literal=True)).alias("_r"), pl.col("_dir").str.len_chars().alias("_n"))
-            .sort("_r", "_n", "direccion").drop("_dir", "_r", "_n").head(limite))
+    iniciales = pl.sum_horizontal([(~pl.col("_dir").str.contains(c)).cast(pl.Int32) for c in completos]) if completos else pl.lit(0)
+    # En un edificio, las viviendas (destino H) antes que bodegas y estacionamientos
+    no_vivienda = (pl.col("destino").fill_null("") != "H") if "destino" in d.columns else pl.lit(False)
+    return (d.with_columns((~pl.col("_dir").str.contains(exacta, literal=True)).alias("_r"), iniciales.alias("_i"),
+                           no_vivienda.alias("_h"), pl.col("_dir").str.len_chars().alias("_n"))
+            .sort("_r", "_i", "_h", "_n", "direccion").drop("_dir", "_r", "_i", "_h", "_n").head(limite))
 
 
 def buscar(cod_comuna: int, consulta: str) -> pl.DataFrame:

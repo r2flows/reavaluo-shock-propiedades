@@ -187,7 +187,8 @@ from src.producto import terreno as ter  # noqa: E402
 def direcciones() -> pl.DataFrame:
     d = ["LOS HEROES PC 39", "LOS HEROES ST 23", "LOTE 1 -A PC 50 -B LOS HEROES", "CAM INT SARA EL CARMEN", "AVDA. IRARRAZAVAL 1989 BD 366",
          "IRARRAZAVAL 366 376", "AV IRARRAZAVAL 3785 BD 366", "PJE EL PUEBLO 5875", "LS CATURRAS 01155", "STA ESTER ST 3",
-         "HJ 5 CAM EL BOSQUE LT 2", "PARCELA SANTA MARTA HIJUELA 4", "J MANUEL INFANTE 2270 A BD 26", "M PEREIRA 3350 DP 302", None]
+         "HJ 5 CAM EL BOSQUE LT 2", "PARCELA SANTA MARTA HIJUELA 4", "J MANUEL INFANTE 2270 A BD 26", "M PEREIRA 3350 DP 302",
+         "POETA V.HUIDOBRO 3500 DP 116", "PDTE ERRAZURIZ 4125", "J P ALESSANDRI 12", None]
     return pl.DataFrame({"rol_id": [f"1-1-{i}" for i in range(len(d))], "direccion": d})
 
 
@@ -201,6 +202,11 @@ def direcciones() -> pl.DataFrame:
     ("hijuela 5 camino el bosque lote 2", ["HJ 5 CAM EL BOSQUE LT 2"]),
     ("Manuel Infante 2270", ["J MANUEL INFANTE 2270 A BD 26"]),
     ("pereira 335", []),                                        # el número debe calzar entero
+    ("Poeta Vicente Huidobro 3500", ["POETA V.HUIDOBRO 3500 DP 116"]),  # el catastro abrevia Vicente como «V.»
+    ("Presidente Errázuriz 4125", ["PDTE ERRAZURIZ 4125"]),
+    ("Juan Pablo 12", []),                                      # solo iniciales: ningún nombre calza completo
+    ("Jorge Alessandri 12", ["J P ALESSANDRI 12"]),
+    ("avenida manuel infante 2270", []),                        # «avenida» no calza con la «A» suelta
 ])
 def test_busqueda_por_direccion(direcciones, q, esperado):
     assert ter.buscar_en(direcciones, q)["direccion"].to_list() == esperado
