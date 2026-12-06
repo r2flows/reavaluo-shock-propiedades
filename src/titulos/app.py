@@ -25,7 +25,7 @@ from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, Upload
 from fastapi.responses import HTMLResponse, PlainTextResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 
-from src.etl.common import REF
+from src.etl.common import REF, URL_ATLAS
 from src.titulos import certificados as cert
 from src.producto import expediente as exp
 from src.producto import carpeta as car
@@ -122,7 +122,7 @@ button{{margin-top:18px;font:inherit;font-weight:600;padding:10px 18px;border:0;
 .caja{{background:var(--soft);border:1px solid var(--rule);border-radius:8px;padding:10px 14px;font-size:.88rem;color:var(--ink2)}}
 .err{{color:#b42318;font-weight:600}}
 </style></head><body>
-<p><a href="reclamo">Revisión de avalúo para dueños →</a> · <a href="terreno">Ficha de terreno y búsqueda por dirección →</a> · <a href="carpeta">Carpeta para corredores →</a></p>
+<p><a href="reclamo">Revisión de avalúo para dueños →</a> · <a href="terreno">Ficha de terreno y búsqueda por dirección →</a> · <a href="carpeta">Carpeta para corredores →</a> · <a href="oportunidades">Oportunidades →</a> · <a href="__ATLAS__">Mapa del avalúo →</a></p>
 <h1>Pre-informe de títulos</h1>
 <p class="caja">Ingresa un rol o una dirección del Gran Santiago. Opcional: sube los certificados del Conservador (PDF) para cruzarlos con las transferencias informadas al SII. <b>Los certificados se procesan en memoria y no se guardan.</b></p>
 {error}
@@ -135,6 +135,7 @@ button{{margin-top:18px;font:inherit;font-weight:600;padding:10px 18px;border:0;
 <input id="pdf" name="archivos" type="file" accept="application/pdf" multiple>
 <button type="submit">Generar pre-informe</button>
 </form></body></html>"""
+FORM = FORM.replace("__ATLAS__", URL_ATLAS)
 
 
 FORM_RECLAMO = """<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -149,7 +150,7 @@ button{{margin-top:18px;font:inherit;font-weight:600;padding:10px 18px;border:0;
 .caja{{background:var(--soft);border:1px solid var(--rule);border-radius:8px;padding:10px 14px;font-size:.88rem;color:var(--ink2)}}
 .err{{color:#b42318;font-weight:600}}
 </style></head><body>
-<p><a href="terreno">Ficha de terreno →</a></p>
+<p><a href="terreno">Ficha de terreno →</a> · <a href="__ATLAS__">Mapa del avalúo →</a></p>
 <h1>Revisión de avalúo y contribuciones 2027</h1>
 <p class="caja">Para dueños: cuánto pagaría en 2027 en tres escenarios, si hay indicios de error técnico en su avalúo (superficie, clasificación o cálculo), ventas comparables y cómo reclamar.</p>
 {error}
@@ -160,6 +161,7 @@ button{{margin-top:18px;font:inherit;font-weight:600;padding:10px 18px;border:0;
 <input id="rol" name="rol" required maxlength="120" autocomplete="off">
 <button type="submit">Revisar avalúo</button>
 </form></body></html>"""
+FORM_RECLAMO = FORM_RECLAMO.replace("__ATLAS__", URL_ATLAS)
 
 
 @app.get("/salud", response_class=PlainTextResponse)
@@ -282,7 +284,8 @@ dl{{display:grid;grid-template-columns:max-content 1fr;gap:4px 16px;font-size:.9
 .caja{{background:var(--soft);border:1px solid var(--rule);border-radius:8px;padding:10px 14px;font-size:.88rem;color:var(--ink2)}}
 .nota{{font-size:.82rem;color:var(--ink2)}} .err{{color:#b42318;font-weight:600}}
 .niv{{display:inline-block;color:#fff;font-size:.7rem;text-transform:uppercase;padding:1px 6px;border-radius:4px;margin-right:4px;white-space:nowrap}} ul.al li{{margin:.4em 0}}
-</style></head><body><p><a href="terreno">Ficha de terreno</a> · <a href="carpeta">Carpeta para corredores</a> · <a href="oportunidades">Oportunidades</a> · <a href="reclamo">Revisión de avalúo 2027</a></p>{cuerpo}</body></html>"""
+</style></head><body><p><a href="terreno">Ficha de terreno</a> · <a href="carpeta">Carpeta para corredores</a> · <a href="oportunidades">Oportunidades</a> · <a href="reclamo">Revisión de avalúo 2027</a> · <a href="__ATLAS__">Mapa del avalúo</a></p>{cuerpo}</body></html>"""
+PAGINA = PAGINA.replace("__ATLAS__", URL_ATLAS)
 
 
 def _comunas_terreno() -> list[tuple[int, str]]:
@@ -440,7 +443,9 @@ def oportunidades(cod: int | None = None, tipo: str = "desarrollo", nivel: str =
         microbarrio=mb if mb.startswith(f"{cod}-") else "",
         solo_ensamble=ensamble == "1",
     )
-    cuerpo = "<p><a href='oportunidades'>← Todas las comunas</a></p>" + opui.html_vista(cod, nombres[cod], f, ops)
+    mapa = opui.enlace_mapa(cod)
+    ver_mapa = f" · <a href='{html.escape(mapa)}'>Ver {html.escape(nombres[cod])} en el mapa del avalúo →</a>" if mapa else ""
+    cuerpo = f"<p><a href='oportunidades'>← Todas las comunas</a>{ver_mapa}</p>" + opui.html_vista(cod, nombres[cod], f, ops)
     return HTMLResponse(PAGINA_ANCHA.format(titulo=f"Oportunidades · {nombres[cod]}", cuerpo=cuerpo))
 
 

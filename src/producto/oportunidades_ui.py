@@ -20,6 +20,7 @@ from dataclasses import dataclass
 
 import polars as pl
 
+from src.etl.common import URL_ATLAS
 from src.titulos import preinforme as pi
 
 MAX_FILAS = 30
@@ -55,6 +56,14 @@ def resumen_comunas() -> str:
         for r in c.iter_rows(named=True))
     return ("<h2>Comunas</h2><table class='lista'><thead><tr><th>Comuna</th><th class=n>A y B por cada 1.000 casas</th><th class=n>Nivel A</th><th class=n>Nivel B</th>"
             f"<th class=n>Terreno A y B</th><th class=n>Indicio de error de avalúo</th></tr></thead><tbody>{filas}</tbody></table>")
+
+
+def enlace_mapa(cod: int) -> str | None:
+    """Enlace al atlas con la comuna enfocada en la capa de oportunidades (microbarrios), con el mismo hash que arma
+    enfocar() en el atlas (sel = foco = CUT). El atlas usa el CUT, no el código SII."""
+    t = pl.read_csv(pi.REF / "comunas_cut.csv", separator=";", schema_overrides={"cod_comuna": pl.Int32, "cut": pl.Utf8})
+    cut = t.filter(pl.col("cod_comuna") == cod)["cut"].to_list()
+    return f"{URL_ATLAS}#desarrollo-s1-m0-{cut[0]}-mb-{cut[0]}-cuant-val" if cut else None
 
 
 def comunas() -> list[tuple[int, str]]:

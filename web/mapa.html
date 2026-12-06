@@ -66,6 +66,9 @@ header { display: grid; gap: 6px; }
 select, input[type="search"] { font: inherit; font-size: 0.88rem; padding: 6px 8px; border: 1px solid var(--rule); border-radius: var(--radius); background: var(--surface); color: var(--ink); max-width: 100%; }
 .btn { font: inherit; font-size: 0.85rem; padding: 6px 11px; border: 1px solid var(--rule); border-radius: var(--radius); background: var(--surface); color: var(--ink); cursor: pointer; }
 .btn:hover { border-color: var(--accent); }
+a.btn { text-decoration: none; display: inline-block; }
+.accesos { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 8px; }
+#a-servicio a { color: var(--accent); font-weight: 600; }
 
 /* Cuerpo */
 .main { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: 20px; align-items: start; }
@@ -201,6 +204,7 @@ table.rank tr.sel td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
     <span class="eyebrow">Gran Santiago · 34 comunas · datos públicos del SII</span>
     <h1>Atlas del avalúo santiaguino</h1>
     <p class="lede">Descubre cuánto podrían subir las contribuciones de tu barrio con el reavalúo 2027, dónde el avalúo del SII pesa más frente al precio real y qué microbarrios destacan dentro de tu comuna. Toca cualquier ícono <span style="color:var(--accent);vertical-align:-3px;display:inline-block;width:16px;height:16px"><svg style="width:16px;height:16px" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg></span> para entender un concepto.</p>
+    <p class="hint" id="a-servicio"></p>
   </header>
   <div class="pasos" aria-label="Cómo usar el mapa">
     <div class="paso"><svg class="ic-l" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h16"/><path d="M7 16v-4M12 16V7M17 16v-6"/></svg><div><strong>1. Elige qué quieres ver</strong>Contribuciones 2027, reclamo de avalúo, precios u oportunidades.</div></div>
@@ -273,6 +277,7 @@ table.rank tr.sel td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
 <script>
 const GEO = /*__GEO__*/null;
 const DATA = /*__DATA__*/null;
+const ENLACES = /*__ENLACES__*/null; // {servicio, cods: {cut: [[cod SII, nombre]]}}: enlaces a las herramientas por propiedad
 
 const fmtPct = d3.format(".1f"), fmtInt = d3.format(",.0f"), fmt2 = d3.format(".2f");
 const es = d3.formatLocale({ decimal: ",", thousands: ".", grouping: [3], currency: ["$", ""] });
@@ -695,6 +700,24 @@ function ficha() {
   }
   fichaComuna(el, false);
 }
+// ---- Enlaces al servicio de herramientas por propiedad (oportunidades, avalúo, terreno, carpeta) ----
+function urlServicio(ruta) { return new URL(ruta, ENLACES.servicio).href; }
+function accesos(el, cut, mb) {
+  if (!ENLACES || !ENLACES.cods[cut]) return;
+  const cods = ENLACES.cods[cut];
+  el.append("h3").text(mb ? "Ir a las propiedades de este microbarrio" : "Ir a las propiedades de la comuna");
+  const d = el.append("div").attr("class", "accesos");
+  if (mb) {
+    const cod = mb.split("-")[0];
+    d.append("a").attr("class", "btn").attr("href", urlServicio(`oportunidades?cod=${cod}&mb=${encodeURIComponent(mb)}`)).text("Oportunidades en este microbarrio →");
+  } else {
+    cods.forEach(([cod, nom]) => d.append("a").attr("class", "btn").attr("href", urlServicio(`oportunidades?cod=${cod}`)).text(cods.length > 1 ? `Oportunidades en ${nom} →` : "Oportunidades de desarrollo →"));
+  }
+  d.append("a").attr("class", "btn").attr("href", urlServicio("reclamo")).text("Revisar el avalúo de una propiedad");
+  d.append("a").attr("class", "btn").attr("href", urlServicio("terreno")).text("Ficha de un terreno");
+  d.append("a").attr("class", "btn").attr("href", urlServicio("carpeta")).text("Carpeta para corredores");
+}
+if (ENLACES) d3.select("#a-servicio").html(`¿Buscas una propiedad en particular? <a href="${urlServicio("")}">Revisa un rol o una dirección →</a> · <a href="${urlServicio("oportunidades")}">Oportunidades por comuna →</a>`);
 function fichaComuna(el, embebida) {
   const a = byCut.get(st.sel), b = !embebida && st.cmp ? byCut.get(st.cmp) : null;
   if (!embebida) {
@@ -710,6 +733,7 @@ function fichaComuna(el, embebida) {
     kp.append("div").attr("class", "kpi focus").html(`<span class="k">${m.t}</span><span class="v">${v == null ? "—" : m.f(v)} <small>${rango(clave(), v)}</small></span>`);
     const ex = [["Alza avalúo 2027 · S0 / S2 / S1", ["S0", "S2", "S1"].map(e => a[`r27_${e}_alza_avaluo_pct`] == null ? "—" : es.format(".0f")(a[`r27_${e}_alza_avaluo_pct`])).join(" / ") + "%"], ["Avalúo/precio · PRD", `${a.rec_aval_precio_mediano == null ? "—" : nf.r2(a.rec_aval_precio_mediano)} · ${a.rec_prd == null ? "—" : nf.r2(a.rec_prd)}`]];
     ex.forEach(([k, val]) => kp.append("div").attr("class", "kpi").html(`<span class="k">${k}</span><span class="v">${val}</span>`));
+    accesos(el, a.cut, null);
   }
   const cmpRow = el.append("div").attr("class", "ctl");
   cmpRow.append("label").attr("for", "comparar").text("Comparar con");
@@ -940,6 +964,7 @@ function fichaFoco(el) {
   const head = el.append("div").attr("class", "head");
   head.append("div").html(`<span class="eyebrow">Tu comuna · ${filas.length} microbarrios ${info("microbarrio")}</span><h2>${a.nombre}</h2><p class="hint">${nf.int(a.viviendas)} viviendas · ${nf.int(a.n_ventas_2426 || 0)} ventas 2024–26</p>`);
   head.append("div").append("button").attr("class", "btn").text("← Gran Santiago").on("click", salir);
+  accesos(el, st.foco, null);
   if (L) el.append("p").attr("class", "aviso").html(`<strong>${L.nombre}.</strong> ${L.texto} ${info("lentes", "¿Cómo se calcula?")}`);
   else el.append("p").attr("class", "hint").html(`Color: ${m.t}${relActivo() ? ", comparado con lo típico de la comuna" : ""}. Los colores se calculan solo con los microbarrios de ${a.nombre}. ${info(m.g)}`);
   const con = filas.map(r => ({ r, v: valorMicro(r) })).filter(d => d.v != null).sort((x, y) => y.v - x.v);
@@ -1017,6 +1042,7 @@ function fichaMicro(el) {
   pares([["Ventas de viviendas usadas al año, por cada 100 viviendas (2016–2025)", "rotacion_anual_pct", v => es.format(".1f")(v)], ["Crecimiento del número de viviendas 2021 → 2026", "viv_crec_21_26_pct", nf.pp]]);
   if (r.calles && r.calles.length) el.append("p").attr("class", "calles").html(`<strong>Calles principales:</strong> ${[...r.calles].sort((a, b) => b[1] - a[1]).map(([c, p]) => `${escH(c)} <span style="color:var(--ink-3)">${p}%</span>`).join(" · ")}`);
   el.append("p").attr("class", "hint").html(`¿Quieres ubicarlo con precisión? Abre <a href="https://www4.sii.cl/mapasui/internet/" target="_blank" rel="noopener">SII Mapas</a>, elige ${c.nombre} y la capa Manzanas, y busca los números ${r.mz_min} a ${r.mz_max}.`);
+  accesos(el, r.cut, r.id);
 }
 function rankingMicro() {
   const m = metrica(), t = d3.select("#ranking"); t.html("");
@@ -1133,6 +1159,7 @@ function leerHash() {
     st.sel = byCut.has(p[3]) ? p[3] : null;
     st.unidad = p[4] === "mb" || CAPAS[st.capa].soloMicro ? "micro" : "comuna";
     st.foco = st.unidad === "micro" && byCut.has(p[5]) ? p[5] : null;
+    if (st.foco && !st.sel) st.sel = st.foco; // como enfocar(): la ficha embebida de la comuna usa st.sel
     if (["cuant", "cont", "fija"].includes(p[6])) st.escala = p[6];
     st.rel = p[7] === "rel";
     if (st.unidad === "micro") asegurarMetricaMicro(false);
