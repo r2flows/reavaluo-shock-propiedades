@@ -6,7 +6,9 @@ Despliegue: cd privado/servicio/build && railway up --ci --service preinforme-ti
 
 from __future__ import annotations
 
+import datetime as dt
 import shutil
+import subprocess
 
 from src.etl.common import REF, ROOT
 
@@ -26,9 +28,17 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY src/ src/
 COPY datos/ datos/
 COPY atlas/ atlas/
+COPY VERSION .
 USER nobody
 CMD ["python", "-m", "src.titulos.app"]
 """
+
+
+def version() -> str:
+    """Commit (con «+cambios» si hay cambios sin commit en src/ o web/) y hora de construcción; lo sirve /version."""
+    git = lambda *a: subprocess.run(["git", *a], cwd=ROOT, capture_output=True, text=True).stdout.strip()
+    sucio = "+cambios" if git("status", "--porcelain", "--", "src", "web") else ""
+    return f"{git('rev-parse', '--short', 'HEAD') or 'sin-git'}{sucio} {dt.datetime.now().strftime('%Y-%m-%dT%H:%M:%S')}"
 
 
 def main() -> None:
@@ -61,6 +71,7 @@ def main() -> None:
     for f in atlas:
         shutil.copy(f, BUILD / "atlas" / f.name)
     (BUILD / "requirements.txt").write_text(REQ)
+    (BUILD / "VERSION").write_text(version() + "\n")
     (BUILD / "Dockerfile").write_text(DOCKERFILE)
     tam = sum(p.stat().st_size for p in BUILD.rglob("*") if p.is_file()) / 1e6
     print(f"[servicio] {BUILD.relative_to(ROOT)} listo ({tam:.0f} MB)")

@@ -177,6 +177,13 @@ def salud() -> str:
     return "ok"
 
 
+@app.get("/version", response_class=PlainTextResponse)
+def version() -> str:
+    """Versión del paquete (commit y hora de construcción), escrita por src.titulos.construir_servicio. La usa src.publicar."""
+    f = ROOT / "VERSION"
+    return f.read_text().strip() if f.is_file() else "local"
+
+
 @app.get("/", response_class=HTMLResponse, dependencies=[Depends(limitar)])
 def portada() -> HTMLResponse:
     return HTMLResponse(PAGINA.format(titulo="Avalúo y propiedades · Gran Santiago", cuerpo=PORTADA))

@@ -38,3 +38,4 @@ Python 3.12, uv, DuckDB, Polars, Parquet, pyfixest, rdrobust, lightgbm, shap, sc
 ## Comandos
 uv run pytest
 uv run python -m src.etl.<paso>
+uv run python -m src.publicar [--desplegar]   # tests, datos al día, construcción y prueba del servicio (herramientas + atlas en /mapa/)
