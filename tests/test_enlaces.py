@@ -63,5 +63,46 @@ def test_servicio_enlaza_al_mapa(monkeypatch):
     assert "__ATLAS__" not in modapp.FORM + modapp.FORM_RECLAMO + modapp.PAGINA + modapp.PAGINA_ANCHA
     for txt in (modapp.FORM, modapp.FORM_RECLAMO, modapp.PAGINA, modapp.PAGINA_ANCHA):
         assert f'href="{URL_ATLAS}"' in txt
-    monkeypatch.setattr(modapp, "comunas", lambda: ["Maipú"])
     assert f'href="{URL_ATLAS}"' in TestClient(modapp.app).get("/").text
+
+
+def _cliente(monkeypatch):
+    pytest.importorskip("fastapi")
+    import importlib
+
+    from fastapi.testclient import TestClient
+
+    monkeypatch.setenv("PREINFORME_USUARIO", "prueba")
+    monkeypatch.setenv("PREINFORME_CLAVE", "clave-de-prueba-larga-123")
+    from src.titulos import app as modapp
+
+    importlib.reload(modapp)
+    return modapp, TestClient(modapp.app)
+
+
+def test_portada_enlaza_todas_las_herramientas(monkeypatch):
+    modapp, c = _cliente(monkeypatch)
+    r = c.get("/")
+    assert r.status_code == 200
+    for ruta in ("reclamo", "carpeta", "oportunidades", "terreno", "titulos", URL_ATLAS):
+        assert f'href="{ruta}"' in r.text, ruta
+    monkeypatch.setattr(modapp, "comunas", lambda: ["Maipú"])
+    r = c.get("/titulos")
+    assert r.status_code == 200 and "Pre-informe de títulos" in r.text and 'action="informe"' in r.text
+
+
+@pytest.mark.skipif(not (WEB / "build" / "index.html").exists(), reason="atlas no construido (src.presentacion.construir_pagina)")
+def test_servicio_sirve_el_atlas(monkeypatch):
+    modapp, c = _cliente(monkeypatch)
+    r = c.get("/mapa", follow_redirects=False)
+    assert r.status_code == 308 and r.headers["location"] == "/mapa/"
+    r = c.get("/mapa/")
+    assert r.status_code == 200 and "Atlas del avalúo" in r.text and "const ENLACES = {" in r.text
+    assert "cdnjs.cloudflare.com" in r.headers["content-security-policy"] and r.headers["cache-control"].startswith("public")
+    for f in modapp.ATLAS_JSON:
+        assert c.get(f"/mapa/data/{f}").status_code == 200, f
+    assert c.get("/mapa/data/comunas_cut.csv").status_code == 404
+    assert c.get("/mapa/data/..%2Fapp.py").status_code == 404
+    # El resto del servicio mantiene la política estricta (sin scripts)
+    r = c.get("/")
+    assert "script-src" not in r.headers["content-security-policy"] and r.headers["cache-control"] == "no-store"

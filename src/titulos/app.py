@@ -22,10 +22,10 @@ import time
 from collections import defaultdict, deque
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import HTMLResponse, PlainTextResponse
+from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, RedirectResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 
-from src.etl.common import REF, URL_ATLAS
+from src.etl.common import REF, ROOT, URL_ATLAS
 from src.titulos import certificados as cert
 from src.producto import expediente as exp
 from src.producto import carpeta as car
@@ -92,13 +92,21 @@ def autenticar(req: Request, cred: HTTPBasicCredentials = Depends(basic)) -> Non
         raise HTTPException(401, "Credenciales inválidas", headers={"WWW-Authenticate": 'Basic realm="Pre-informe de titulos"'})
 
 
+CSP = "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'"
+# El atlas es una página estática con agregados (sin datos por rol): usa d3 (cdnjs), fuentes de Google y lee sus JSON
+CSP_ATLAS = ("default-src 'none'; script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; "
+             "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; "
+             "connect-src 'self'; img-src 'self' data:; form-action 'none'; frame-ancestors 'none'")
+
+
 @app.middleware("http")
 async def cabeceras(request: Request, call_next):
     r = await call_next(request)
+    atlas = request.url.path.startswith("/mapa/")
     r.headers.update({
-        "Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow", "X-Frame-Options": "DENY",
+        "Cache-Control": "public, max-age=600" if atlas else "no-store", "X-Robots-Tag": "noindex, nofollow", "X-Frame-Options": "DENY",
         "Referrer-Policy": "no-referrer", "X-Content-Type-Options": "nosniff",
-        "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'",
+        "Content-Security-Policy": CSP_ATLAS if atlas else CSP,
         "Strict-Transport-Security": "max-age=31536000",
     })
     return r
@@ -122,7 +130,7 @@ button{{margin-top:18px;font:inherit;font-weight:600;padding:10px 18px;border:0;
 .caja{{background:var(--soft);border:1px solid var(--rule);border-radius:8px;padding:10px 14px;font-size:.88rem;color:var(--ink2)}}
 .err{{color:#b42318;font-weight:600}}
 </style></head><body>
-<p><a href="reclamo">Revisión de avalúo para dueños →</a> · <a href="terreno">Ficha de terreno y búsqueda por dirección →</a> · <a href="carpeta">Carpeta para corredores →</a> · <a href="oportunidades">Oportunidades →</a> · <a href="__ATLAS__">Mapa del avalúo →</a></p>
+<p><a href="/">← Inicio</a> · <a href="reclamo">Revisión de avalúo para dueños</a> · <a href="terreno">Ficha de terreno</a> · <a href="carpeta">Carpeta para corredores</a> · <a href="oportunidades">Oportunidades</a> · <a href="__ATLAS__">Mapa del avalúo</a></p>
 <h1>Pre-informe de títulos</h1>
 <p class="caja">Ingresa un rol o una dirección del Gran Santiago. Opcional: sube los certificados del Conservador (PDF) para cruzarlos con las transferencias informadas al SII. <b>Los certificados se procesan en memoria y no se guardan.</b></p>
 {error}
@@ -150,7 +158,7 @@ button{{margin-top:18px;font:inherit;font-weight:600;padding:10px 18px;border:0;
 .caja{{background:var(--soft);border:1px solid var(--rule);border-radius:8px;padding:10px 14px;font-size:.88rem;color:var(--ink2)}}
 .err{{color:#b42318;font-weight:600}}
 </style></head><body>
-<p><a href="terreno">Ficha de terreno →</a> · <a href="__ATLAS__">Mapa del avalúo →</a></p>
+<p><a href="/">← Inicio</a> · <a href="terreno">Ficha de terreno</a> · <a href="__ATLAS__">Mapa del avalúo</a></p>
 <h1>Revisión de avalúo y contribuciones 2027</h1>
 <p class="caja">Para dueños: cuánto pagaría en 2027 en tres escenarios, si hay indicios de error técnico en su avalúo (superficie, clasificación o cálculo), ventas comparables y cómo reclamar.</p>
 {error}
@@ -170,6 +178,40 @@ def salud() -> str:
 
 
 @app.get("/", response_class=HTMLResponse, dependencies=[Depends(limitar)])
+def portada() -> HTMLResponse:
+    return HTMLResponse(PAGINA.format(titulo="Avalúo y propiedades · Gran Santiago", cuerpo=PORTADA))
+
+
+# Atlas del avalúo (antes un sitio aparte con Caddy): index.html y sus tres JSON, armados por src.presentacion.construir_pagina.
+# En el servicio vienen en atlas/ (src.titulos.construir_servicio); en local se leen de web/build/.
+ATLAS_JSON = ("calles.json", "microbarrios.json", "microbarrios.geojson")
+
+
+def _archivo_atlas(nombre: str):
+    for f in (ROOT / "atlas" / nombre, ROOT / "web" / "build" / (nombre if nombre == "index.html" else f"data/{nombre}")):
+        if f.is_file():
+            return f
+    raise HTTPException(404, "Atlas no disponible")
+
+
+@app.get("/mapa", include_in_schema=False)
+def mapa_sin_barra() -> RedirectResponse:
+    return RedirectResponse("/mapa/", status_code=308)
+
+
+@app.get("/mapa/", include_in_schema=False)
+def mapa() -> FileResponse:
+    return FileResponse(_archivo_atlas("index.html"), media_type="text/html; charset=utf-8")
+
+
+@app.get("/mapa/data/{nombre}", include_in_schema=False)
+def mapa_datos(nombre: str) -> FileResponse:
+    if nombre not in ATLAS_JSON:  # lista cerrada: no sirve ningún otro archivo
+        raise HTTPException(404)
+    return FileResponse(_archivo_atlas(nombre), media_type="application/geo+json" if nombre.endswith(".geojson") else "application/json")
+
+
+@app.get("/titulos", response_class=HTMLResponse, dependencies=[Depends(limitar)])
 def inicio(error: str = "") -> str:
     ops = "".join(f"<option>{html.escape(c)}</option>" for c in comunas())
     return FORM.format(opciones=ops, error=f'<p class="err">{html.escape(error)}</p>' if error else "")
@@ -205,7 +247,7 @@ async def informe(request: Request, rol: str = Form(...), comuna: str = Form(...
         del datos
         extra = cert.seccion_html(lecturas, cert.cruzar(lecturas, d["rol_id"], d["transf"]))
         del lecturas
-    cuerpo = pi.informe(d, extra).replace("<body>", '<body><p><a href="./">← Otro rol</a></p>', 1)
+    cuerpo = pi.informe(d, extra).replace("<body>", '<body><p><a href="titulos">← Otro rol</a></p>', 1)
     return HTMLResponse(cuerpo)
 
 
@@ -235,7 +277,7 @@ def _por_direccion(rol: str, comuna: str, accion: str, titulo: str, con_archivos
     cuerpo = (f"<h1>{html.escape(titulo)}</h1><h2>{res.height} propiedad(es) coinciden con «{html.escape(rol)}» en {html.escape(comuna)}</h2>"
               "<p class='nota'>Una misma dirección puede tener varios roles: el departamento, sus bodegas y estacionamientos, o varios lotes. Elija el que corresponde.</p>"
               f"{aviso}<table><thead><tr><th>Dirección</th><th>Rol</th><th>Destino</th><th></th></tr></thead><tbody>{filas}</tbody></table>"
-              f"<p><a href='{'./' if accion == 'informe' else accion}'>← Nueva búsqueda</a></p>")
+              f"<p><a href='{'titulos' if accion == 'informe' else accion}'>← Nueva búsqueda</a></p>")
     return None, HTMLResponse(PAGINA.format(titulo=titulo, cuerpo=cuerpo))
 
 
@@ -284,8 +326,22 @@ dl{{display:grid;grid-template-columns:max-content 1fr;gap:4px 16px;font-size:.9
 .caja{{background:var(--soft);border:1px solid var(--rule);border-radius:8px;padding:10px 14px;font-size:.88rem;color:var(--ink2)}}
 .nota{{font-size:.82rem;color:var(--ink2)}} .err{{color:#b42318;font-weight:600}}
 .niv{{display:inline-block;color:#fff;font-size:.7rem;text-transform:uppercase;padding:1px 6px;border-radius:4px;margin-right:4px;white-space:nowrap}} ul.al li{{margin:.4em 0}}
-</style></head><body><p><a href="terreno">Ficha de terreno</a> · <a href="carpeta">Carpeta para corredores</a> · <a href="oportunidades">Oportunidades</a> · <a href="reclamo">Revisión de avalúo 2027</a> · <a href="__ATLAS__">Mapa del avalúo</a></p>{cuerpo}</body></html>"""
+</style></head><body><p><a href="/">Inicio</a> · <a href="__ATLAS__">Mapa del avalúo</a> · <a href="reclamo">Revisión de avalúo 2027</a> · <a href="carpeta">Carpeta para corredores</a> · <a href="terreno">Ficha de terreno</a> · <a href="oportunidades">Oportunidades</a> · <a href="titulos">Pre-informe de títulos</a></p>{cuerpo}</body></html>"""
 PAGINA = PAGINA.replace("__ATLAS__", URL_ATLAS)
+
+PORTADA = f"""<h1>Avalúo y propiedades · Gran Santiago</h1>
+<p class="caja">Herramientas con datos públicos del SII (catastro, avalúos y compraventas). Las consultas son por rol o dirección; no se guardan datos personales.</p>
+<h2><a href="{URL_ATLAS}">Mapa del avalúo →</a></h2>
+<p>Las 34 comunas y sus microbarrios: alza de contribuciones con el reavalúo 2027, avalúo frente a precio de venta, precios y oportunidades. Solo cifras agregadas.</p>
+<h2>Para dueños</h2>
+<p><a href="reclamo">Revisión de avalúo y contribuciones 2027 →</a><br><span class="nota">Cuánto pagaría en 2027 en tres escenarios, indicios de error en el avalúo, ventas comparables y cómo reclamar.</span></p>
+<h2>Para corredores y brokers</h2>
+<p><a href="carpeta">Carpeta de la propiedad →</a><br><span class="nota">Ficha, comparables, riesgos y documentos a pedir de un rol, en una sola página.</span></p>
+<h2>Para quienes buscan terreno o desarrollan</h2>
+<p><a href="oportunidades">Oportunidades por comuna →</a><br><span class="nota">Casas con probabilidad medible de redesarrollarse o ampliarse en 4 años.</span></p>
+<p><a href="terreno">Ficha de terreno →</a><br><span class="nota">Urbano o rural según el SII, clases de suelo, superficie, avalúo y contribución.</span></p>
+<h2>Para revisar títulos</h2>
+<p><a href="titulos">Pre-informe de títulos →</a><br><span class="nota">Transferencias informadas al SII por rol, y lectura de certificados del Conservador (se procesan en memoria y no se guardan).</span></p>"""
 
 
 def _comunas_terreno() -> list[tuple[int, str]]:

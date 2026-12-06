@@ -1,10 +1,5 @@
+# Antiguo sitio del atlas: desde la etapa 2 de integración el atlas lo sirve el servicio en /mapa/.
+# Redirige todo ahí (el navegador conserva el #estado del mapa). 302 durante la transición; pasar a 301 cuando sea definitivo.
 :{$PORT:8080} {
-	root * /srv
-	encode gzip
-	header {
-		X-Content-Type-Options nosniff
-		Referrer-Policy no-referrer
-		X-Robots-Tag "noindex, nofollow"
-	}
-	file_server
+	redir {$DESTINO:https://preinforme-titulos-production.up.railway.app/mapa/} 302
 }

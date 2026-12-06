@@ -1,6 +1,6 @@
-"""Arma la carpeta de despliegue del servicio privado de títulos (Railway): código mínimo + datos empaquetados.
+"""Arma la carpeta de despliegue del servicio (Railway): código mínimo + datos empaquetados + atlas del avalúo (/mapa/).
 
-Salida: privado/servicio/build/ (en .gitignore). Requiere haber corrido src.titulos.empaquetar.
+Salida: privado/servicio/build/ (en .gitignore). Requiere haber corrido src.titulos.empaquetar y src.presentacion.construir_pagina.
 Despliegue: cd privado/servicio/build && railway up --ci --service preinforme-titulos
 """
 
@@ -25,6 +25,7 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY src/ src/
 COPY datos/ datos/
+COPY atlas/ atlas/
 USER nobody
 CMD ["python", "-m", "src.titulos.app"]
 """
@@ -52,6 +53,13 @@ def main() -> None:
     for f in ("__init__.py", "auditoria_rol.py", "comparables.py", "estimador2027.py", "expediente.py", "terreno.py", "diligencia.py", "antifraude.py", "carpeta.py", "oportunidades_ui.py"):
         shutil.copy(ROOT / "src" / "producto" / f, BUILD / "src" / "producto" / f)
     shutil.copytree(datos, BUILD / "datos")
+    # Atlas del avalúo, servido en /mapa/ (carpeta atlas/: `railway up` respeta el .gitignore, que excluye web/build/ y data/)
+    atlas = [ROOT / "web" / "build" / "index.html"] + [ROOT / "web" / "build" / "data" / f for f in ("calles.json", "microbarrios.json", "microbarrios.geojson")]
+    if not all(f.exists() for f in atlas):
+        raise SystemExit("Falta el atlas: correr src.presentacion.construir_pagina")
+    (BUILD / "atlas").mkdir()
+    for f in atlas:
+        shutil.copy(f, BUILD / "atlas" / f.name)
     (BUILD / "requirements.txt").write_text(REQ)
     (BUILD / "Dockerfile").write_text(DOCKERFILE)
     tam = sum(p.stat().st_size for p in BUILD.rglob("*") if p.is_file()) / 1e6

@@ -76,7 +76,7 @@ def test_servicio_abierto_cabeceras(monkeypatch):
     importlib.reload(modapp)
     c = TestClient(modapp.app)
     assert c.get("/salud").text == "ok"
-    r = c.get("/")  # abierto desde el 28-11-2026
+    r = c.get("/titulos")  # abierto desde el 28-11-2026 (en / hasta la etapa 2 de integración)
     assert r.status_code == 200 and "Pre-informe" in r.text
     assert r.headers["cache-control"] == "no-store" and "noindex" in r.headers["x-robots-tag"]
     r = c.post("/informe", data={"rol": "zzqxw 99999", "comuna": "Santiago"})  # texto que no es rol: se busca como dirección

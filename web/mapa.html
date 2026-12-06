@@ -701,7 +701,7 @@ function ficha() {
   fichaComuna(el, false);
 }
 // ---- Enlaces al servicio de herramientas por propiedad (oportunidades, avalúo, terreno, carpeta) ----
-function urlServicio(ruta) { return new URL(ruta, ENLACES.servicio).href; }
+function urlServicio(ruta) { return new URL(ruta, new URL(ENLACES.servicio, location.href)).href; } // ENLACES.servicio puede ser una ruta del mismo sitio ("/")
 function accesos(el, cut, mb) {
   if (!ENLACES || !ENLACES.cods[cut]) return;
   const cods = ENLACES.cods[cut];

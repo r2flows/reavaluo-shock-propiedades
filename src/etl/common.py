@@ -17,9 +17,10 @@ MARTS = ROOT / "data" / "marts"
 REPORTES = STAGING / "_reportes"
 REF = Path(__file__).resolve().parent / "ref"
 
-# Direcciones públicas del atlas y del servicio (Railway), para enlazarlos entre sí. Se pueden cambiar por entorno.
-URL_ATLAS = os.environ.get("URL_ATLAS", "https://atlas-avaluo-santiago-production.up.railway.app/")
-URL_SERVICIO = os.environ.get("URL_SERVICIO", "https://preinforme-titulos-production.up.railway.app/")
+# Dónde se sirven el atlas y las herramientas por propiedad. Desde la etapa 2 de integración el servicio sirve ambos
+# (el atlas en /mapa/), así que son rutas del mismo sitio. Se pueden cambiar por entorno.
+URL_ATLAS = os.environ.get("URL_ATLAS", "/mapa/")
+URL_SERVICIO = os.environ.get("URL_SERVICIO", "/")
 
 # Comunas piloto (código SII).
 PILOTO = (15105, 15103, 14109)  # Ñuñoa, Providencia, Maipú

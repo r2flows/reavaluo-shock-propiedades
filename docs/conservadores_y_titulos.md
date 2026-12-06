@@ -91,7 +91,8 @@ El usuario aprobó el servicio privado con clave, la opción E (lector de certif
   - Respuestas `no-store` y `noindex`, con CSP estricta.
   - Sin registro de accesos, sin base de datos y sin escritura de archivos.
   - El servicio no parte sin una clave de al menos 16 caracteres.
-- **Actualizar:** `scripts/correr.sh --mem 5G src.titulos.empaquetar && .venv/bin/python -m src.titulos.construir_servicio && cd privado/servicio/build && railway up --ci --service preinforme-titulos --project <id> --environment production`.
+- **Rutas (desde el 06-12-2026, etapa 2 de integración):** `/` portada con las herramientas por público; `/titulos` pre-informe (antes en `/`); `/reclamo`, `/carpeta`, `/terreno`, `/oportunidades`; `/mapa/` el atlas del avalúo, que antes era un sitio aparte. El servicio `atlas-avaluo-santiago` queda como redirección a `/mapa/` (`web/deploy/`). El atlas tiene su propia CSP (d3 de cdnjs y fuentes de Google) y se puede guardar en caché; el resto mantiene la CSP estricta.
+- **Actualizar:** `scripts/correr.sh --mem 5G src.titulos.empaquetar && .venv/bin/python -m src.presentacion.construir_pagina && .venv/bin/python -m src.titulos.construir_servicio && cd privado/servicio/build && railway up --ci --service preinforme-titulos --project <id> --environment production`. La redirección del atlas antiguo se despliega una vez desde `web/deploy/` con `railway up --ci --service atlas-avaluo-santiago`.
 - **Límites:**
   - Los PDF escaneados (sin texto) no se leen, porque no hay OCR.
   - La extracción es heurística y el abogado debe verificarla.
