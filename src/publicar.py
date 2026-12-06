@@ -152,6 +152,7 @@ GETS = [
     ("/reclamo", 200, "Revisión de avalúo"),
     ("/terreno", 200, "Ficha de terreno"),
     ("/carpeta", 200, "Carpeta"),
+    ("/documentos", 200, "Documentos de la propiedad"),
     ("/oportunidades", 200, "Oportunidades por comuna"),
     ("/oportunidades?cod=15105", 200, '<option value="15105" selected>Ñuñoa</option>'),
     ("/mapa", 308, ""),
@@ -193,6 +194,9 @@ def probar(base: str, version: str | None) -> list[str]:
                         ("/terreno", {"cod": m["cod"], "q": m["mp"]}), ("/carpeta", {"cod": m["cod"], "rol": m["mp"]})):
         c, cuerpo, _ = pedir(base + ruta, datos, timeout=120)
         ok(c == 200 and m["mp"] in cuerpo, f"POST {ruta} (rol de muestra de {m['comuna']}) → {c}")
+    # La lista de documentos va por GET (enlace reutilizable). El POST con PDF se prueba en tests/test_documentos.py.
+    c, cuerpo, _ = pedir(f"{base}/documentos?cod={m['cod']}&rol={m['mp']}", timeout=120)
+    ok(c == 200 and "Qué pedir" in cuerpo and m["mp"] in cuerpo, f"GET /documentos (rol de muestra de {m['comuna']}) → {c}")
     return fallas
 
 

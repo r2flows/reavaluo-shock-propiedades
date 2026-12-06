@@ -100,6 +100,62 @@ class Lectura:
     vigente: bool = False
     fecha_emision: "dt.date | None" = None  # la fecha más reciente del texto (≤ hoy): aproxima la emisión
     codigo_verificacion: str | None = None
+    # Documentos de otros organismos (Tesorería y Dirección de Obras): ver tipo_documento()
+    deuda_clp: float | None = None       # deuda de contribuciones informada por la Tesorería
+    sin_deuda: bool = False
+    zona: str | None = None              # Certificado de Informaciones Previas
+    usos: str | None = None
+    utilidad_publica: bool | None = None
+    m2_recibidos: float | None = None    # certificado de recepción final
+
+
+TIPOS_OTROS = ("deuda de contribuciones", "informaciones previas", "recepción final", "certificado de número")
+RE_DEUDA_TOTAL = re.compile(r"(?:total(?:\s+(?:a\s+pagar|deuda|adeudado))?|deuda\s+total|monto\s+adeudado)\s*:?\s*\$\s*(\d{1,3}(?:\.\d{3})+|\d+)", re.I)
+RE_SIN_DEUDA = re.compile(r"no\s+(?:registra|presenta|mantiene|tiene)\s+deudas?|sin\s+deudas?\s+(?:de\s+contribuciones|pendientes|vigentes)|no\s+existen\s+deudas?", re.I)
+RE_ZONA = re.compile(r"\b(?i:zona)\s*(?i:de\s+uso\s*)?(?:n[°º]\s*)?:?\s*([A-Z]{1,4}(?:[\s\-]?[A-Z0-9]{1,3}){0,2})\b")
+RE_USOS = re.compile(r"usos?\s+(?:de\s+suelo\s+)?permitidos?\s*:?\s*([^.\n]{3,200})", re.I)
+RE_UTILIDAD = re.compile(r"(?:afect[oa]\w*|declaratoria)\s+(?:a\s+|de\s+)?utilidad\s+p[úu]blica\s*:?\s*(s[íi]|no)\b", re.I)
+RE_M2 = re.compile(r"superficie(?:\s+total)?(?:\s+(?:edificada|construida|recibida|que\s+se\s+recibe))?\s*:?\s*(\d{1,3}(?:\.\d{3})*(?:,\d+)?|\d+(?:,\d+)?)\s*m(?:2|²|ts)", re.I)
+
+
+def tipo_documento(texto: str) -> str:
+    """Tipo de documento según su texto: los del Conservador (ver leer_texto) o los de otros organismos (TIPOS_OTROS)."""
+    low = re.sub(r"\s+", " ", texto).lower()
+    if "informaciones previas" in low:
+        return "informaciones previas"
+    if re.search(r"recepci[óo]n (?:final|definitiva)", low):
+        return "recepción final"
+    if "tesorer" in low and "contribuci" in low:
+        return "deuda de contribuciones"
+    if re.search(r"certificado de n[úu]mero", low):
+        return "certificado de número"
+    return "conservador"
+
+
+def _leer_otro(L: "Lectura", tipo: str, plano: str) -> "Lectura":
+    """Documentos de la Tesorería y de la Dirección de Obras. No se extraen nombres ni RUT: no hacen falta para el cruce."""
+    L.tipo = tipo
+    L.roles = list(dict.fromkeys(f"{int(a)}-{int(b)}" for a, b in RE_ROL.findall(plano)))
+    hoy = dt.date.today()
+    fs = [f for f in fechas(plano) if f <= hoy]
+    L.fecha_emision = max(fs) if fs else None
+    m = RE_CODIGO.search(plano)
+    L.codigo_verificacion = m.group(1) if m else None
+    if tipo == "deuda de contribuciones":
+        L.sin_deuda = bool(RE_SIN_DEUDA.search(plano))
+        totales = [num(x) for x in RE_DEUDA_TOTAL.findall(plano)]
+        L.deuda_clp = max(totales) if totales else (0.0 if L.sin_deuda else None)
+    elif tipo == "informaciones previas":
+        m = RE_ZONA.search(plano)
+        L.zona = m.group(1).strip() if m else None
+        m = RE_USOS.search(plano)
+        L.usos = m.group(1).strip(" :;,") if m else None
+        m = RE_UTILIDAD.search(plano)
+        L.utilidad_publica = None if not m else not m.group(1).lower().startswith("n")
+    elif tipo == "recepción final":
+        ms = [num(x) for x in RE_M2.findall(plano)]
+        L.m2_recibidos = max(ms) if ms else None
+    return L
 
 
 def texto_pdf(datos: bytes) -> str:
@@ -117,6 +173,9 @@ def leer_texto(archivo: str, texto: str) -> Lectura:
     if len(plano.strip()) < 80:
         L.con_texto = False
         return L
+    tipo = tipo_documento(plano)
+    if tipo != "conservador":
+        return _leer_otro(L, tipo, plano)
     if "hipotecas" in low and ("gravámenes" in low or "gravamenes" in low) and "certific" in low:
         L.tipo = "hipotecas, gravámenes y prohibiciones"
     if "vigencia" in low or "vigente" in low:
@@ -210,15 +269,33 @@ def cruzar(lecturas: list[Lectura], rol_id: str, transf: pl.DataFrame) -> list[t
     return al
 
 
-def seccion_html(lecturas: list[Lectura], alertas: list[tuple[str, str]]) -> str:
+def seccion_html(lecturas: list[Lectura], alertas: list[tuple[str, str]] | None,
+                 titulo: str = "Certificados del Conservador (procesados en memoria; no se guardan)") -> str:
+    """Detalle de lo leído en cada documento. Con alertas=None no se muestra la lista del cruce (la arma quien llama)."""
     e = html.escape
     col = {"alta": "#b42318", "media": "#b54708", "baja": "#475467", "info": "#175cd3"}
-    partes = ['<h2>Certificados del Conservador (procesados en memoria; no se guardan)</h2>']
-    partes.append("<ul class=al>" + ("".join(f'<li><span class="niv" style="background:{col[n]}">{n}</span> {e(t)}</li>' for n, t in alertas) or "<li>Sin observaciones del cruce.</li>") + "</ul>")
+    partes = [f'<h2>{e(titulo)}</h2>']
+    if alertas is not None:
+        partes.append("<ul class=al>" + ("".join(f'<li><span class="niv" style="background:{col[n]}">{n}</span> {e(t)}</li>' for n, t in alertas) or "<li>Sin observaciones del cruce.</li>") + "</ul>")
     for L in lecturas:
         partes.append(f"<h3 style='font-size:.95rem;margin:1em 0 .3em'>{e(L.archivo)} · <span style='font-weight:400'>{e(L.tipo)}</span></h3>")
         if not L.con_texto:
             partes.append("<p>Sin texto legible.</p>")
+            continue
+        if L.tipo in TIPOS_OTROS:
+            det = []
+            if L.roles:
+                det.append(f"<dt>Roles citados</dt><dd>{e(', '.join(L.roles))}</dd>")
+            if L.tipo == "deuda de contribuciones":
+                det.append(f"<dt>Deuda</dt><dd>{'No registra deuda' if L.sin_deuda and not L.deuda_clp else ('$' + f'{L.deuda_clp:,.0f}'.replace(',', '.')) if L.deuda_clp else 'No se detectó el monto'}</dd>")
+            if L.tipo == "informaciones previas":
+                det.append(f"<dt>Zona</dt><dd>{e(L.zona or 'No detectada')}</dd><dt>Usos permitidos</dt><dd>{e(L.usos or 'No detectados')}</dd>"
+                           f"<dt>Utilidad pública</dt><dd>{'Afecto' if L.utilidad_publica else 'No afecto' if L.utilidad_publica is False else 'No se detectó'}</dd>")
+            if L.tipo == "recepción final":
+                det.append(f"<dt>Superficie recibida</dt><dd>{f'{L.m2_recibidos:,.0f} m²'.replace(',', '.') if L.m2_recibidos else 'No detectada'}</dd>")
+            if L.fecha_emision:
+                det.append(f"<dt>Fecha más reciente del texto</dt><dd>{L.fecha_emision:%d-%m-%Y}</dd>")
+            partes.append("<dl>" + "".join(det) + "</dl>")
             continue
         if L.inscripciones:
             filas = "".join(f"<tr><td>{e(i['registro'])}{' (anterior)' if i['anterior'] else ''}</td><td class=n>{e(i['fojas'])}</td><td class=n>{e(i['numero'])}</td><td class=n>{i['anio']}</td></tr>" for i in L.inscripciones)

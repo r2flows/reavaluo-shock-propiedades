@@ -25,9 +25,11 @@ from collections import defaultdict, deque
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, RedirectResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
+from starlette.formparsers import MultiPartParser
 
 from src.etl.common import REF, ROOT, URL_ATLAS, nombre_comuna
 from src.titulos import certificados as cert
+from src.titulos import documentos as docs
 from src.titulos import estilo
 from src.producto import expediente as exp
 from src.producto import carpeta as car
@@ -102,6 +104,24 @@ CSP = ("default-src 'none'; style-src 'unsafe-inline' https://fonts.googleapis.c
 CSP_ATLAS = ("default-src 'none'; script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; "
              "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; "
              "connect-src 'self'; img-src 'self' data:; form-action 'none'; frame-ancestors 'none'")
+
+
+# Los documentos subidos deben quedar SOLO EN MEMORIA (CLAUDE.md). Starlette pasa a un archivo temporal en disco las
+# partes de más de `max_file_size` (1 MB por omisión): se sube ese umbral al tamaño máximo de una petición y se rechaza,
+# antes de leerla, toda subida más grande o sin tamaño declarado. Así ninguna parte llega a escribirse en disco.
+MAX_SUBIDA_BYTES = 40 * 1024 * 1024
+MultiPartParser.max_file_size = MAX_SUBIDA_BYTES + 1
+
+
+@app.middleware("http")
+async def tope_subidas(request: Request, call_next):
+    if request.method == "POST" and request.headers.get("content-type", "").startswith("multipart/"):
+        largo = request.headers.get("content-length", "")
+        if not largo.isdigit():
+            return PlainTextResponse("La subida debe declarar su tamaño.", status_code=411)
+        if int(largo) > MAX_SUBIDA_BYTES:
+            return PlainTextResponse("Los documentos superan el máximo de 40 MB por consulta.", status_code=413)
+    return await call_next(request)
 
 
 @app.middleware("http")
@@ -222,7 +242,7 @@ async def informe(request: Request, rol: str = Form(...), comuna: str = Form(...
         del datos
         extra = cert.seccion_html(lecturas, cert.cruzar(lecturas, d["rol_id"], d["transf"]))
         del lecturas
-    return HTMLResponse(estilo.informe(pi.informe(d, extra), "titulos"))
+    return HTMLResponse(estilo.informe(pi.informe(d, extra), "titulos", documentos=estilo.enlace_documentos(d["rol_id"])))
 
 
 def _por_direccion(rol: str, comuna: str, accion: str, titulo: str, con_archivos: bool, volver) -> tuple[list[str] | None, HTMLResponse | None]:
@@ -279,7 +299,7 @@ def reclamo(rol: str = Form(...), comuna: str = Form(...), rid: str = Form("")) 
     d = exp.leer(cands)
     if d is None:
         return HTMLResponse(reclamo_inicio(f"El rol {rol} de {comuna} no está en el catastro 2021–2026 del Gran Santiago."), status_code=404)
-    return HTMLResponse(estilo.informe(exp.informe(d), "reclamo"))
+    return HTMLResponse(estilo.informe(exp.informe(d), "reclamo", documentos=estilo.enlace_documentos(d["rol_id"])))
 
 
 PAGINA = estilo.plantilla()
@@ -302,6 +322,8 @@ PORTADA = ('<p class="eyebrow">Gran Santiago · datos públicos del SII</p>'
                       "Cuánto pagarías en 2027, si hay indicios de error en tu avalúo y cómo reclamar.")
            + _tarjeta("carpeta", "carpeta", "Corredores y brokers", "Carpeta de la propiedad",
                       "Ficha, comparables, riesgos y documentos a pedir, lista para imprimir.")
+           + _tarjeta("documentos", "documentos", "Corredores y abogados", "Documentos de la propiedad",
+                      "Qué certificados pedir, dónde, cuánto cuestan y con qué datos; súbelos y los cruzamos con el SII.")
            + _tarjeta("terreno", "terreno", "Compradores de terreno", "Ficha de terreno",
                       "Urbano o rural según el SII, suelos, superficie, contribución y riesgos.")
            + _tarjeta("oportunidades", "grafico", "Inversionistas y desarrolladores", "Oportunidades por comuna",
@@ -429,7 +451,78 @@ async def carpeta(request: Request, cod: int = Form(...), rol: str = Form(...), 
     del lecturas, rut
     if cuerpo is None:
         return HTMLResponse((_form_carpeta(f"El rol {rol} no está en los datos de {nombres[cod]}.", cod, rol, corredora)), status_code=404)
-    return HTMLResponse(estilo.informe(cuerpo, "carpeta"))
+    return HTMLResponse(estilo.informe(cuerpo, "carpeta", documentos=estilo.enlace_documentos(f"{cod}-{int(m)}-{int(p)}")))
+
+
+TXT_DOCUMENTOS = ("Para corredores y abogados", "Documentos de la propiedad",
+                  "Qué certificados pedir para una propiedad, a quién, con qué datos, cuánto cuestan y cuánto tardan. "
+                  "Cuando los tengas, súbelos y los cruzamos con lo que registra el SII.")
+
+
+def _form_documentos(error: str = "", cod: int | None = None, rol: str = "", extra: str = "") -> str:
+    """Apertura: solo comuna y rol o dirección. Va por GET para que la lista quede en un enlace reutilizable (no se guarda nada)."""
+    ops = [(str(k), n) for k, n in _comunas_terreno()]
+    form = estilo.formulario("documentos", "cod", ops, str(cod) if cod else None, "rol", rol, "Ej.: 152-779 o Irarrázaval 366", "Ver qué pedir", metodo="get")
+    return _apertura(*TXT_DOCUMENTOS, form, error, extra)
+
+
+def _rol_documentos(cod: int | None, rol: str) -> tuple[str | None, HTMLResponse | None]:
+    """Comuna + rol o dirección → rol completo, o la respuesta que corresponde (error o lista de coincidencias)."""
+    import re
+
+    nombres = dict(_comunas_terreno())
+    rol = rol.strip()[:120]
+    if cod not in nombres or not rol:
+        return None, HTMLResponse(_form_documentos("Elige la comuna e ingresa un rol o una dirección.", cod, rol), status_code=400)
+    if re.fullmatch(r"\d{1,5}-\d{1,5}", rol):
+        m, p = rol.split("-")
+        return f"{cod}-{int(m)}-{int(p)}", None
+    res = ter.buscar(cod, rol)
+    if not res.height:
+        return None, HTMLResponse(_form_documentos(f"Sin resultados para «{rol}» en {nombres[cod]}. Prueba con el nombre de la calle y el número, o con el rol.", cod, rol), status_code=404)
+    if res.height == 1:
+        return res["rol_id"][0], None
+    filas = "".join(
+        f'<tr><td>{html.escape(r["direccion"] or "—")}</td><td>{html.escape(r["rol_id"])}</td><td>{html.escape(pi.DESTINOS.get(r["destino"], r["destino"] or "—"))}</td>'
+        f'<td><a class="boton" href="{html.escape(estilo.enlace_documentos(r["rol_id"]))}">Ver qué pedir</a></td></tr>'
+        for r in res.iter_rows(named=True))
+    return None, HTMLResponse(_form_documentos("", cod, rol, f"<h2>{res.height} propiedad(es) coinciden con «{html.escape(rol)}»{' (se muestran las primeras 30)' if res.height >= ter.MAX_RESULTADOS else ''}</h2>"
+                                                        f"<table class='lista'><thead><tr><th>Dirección</th><th>Rol</th><th>Destino</th><th></th></tr></thead><tbody>{filas}</tbody></table>"))
+
+
+@app.get("/documentos", response_class=HTMLResponse, dependencies=[Depends(limitar)])
+def documentos(cod: int | None = None, rol: str = "") -> HTMLResponse:
+    if cod is None and not rol:
+        return HTMLResponse(_form_documentos())
+    rid, resp = _rol_documentos(cod, rol)
+    if resp is not None:
+        return resp
+    nombres = dict(_comunas_terreno())
+    ctx = docs.contexto(rid, nombres[cod])
+    if ctx is None:
+        return HTMLResponse(_form_documentos(f"El rol {rol} no está en los datos de {nombres[cod]}.", cod, rol), status_code=404)
+    return HTMLResponse(estilo.informe(docs.html_lista(ctx), "documentos"))
+
+
+@app.post("/documentos", response_class=HTMLResponse, dependencies=[Depends(limitar)])
+async def documentos_cruce(request: Request, cod: int = Form(...), rol: str = Form(...), archivos: list[UploadFile] = File(default=[])) -> HTMLResponse:
+    """Expediente cruzado. Los documentos se leen en memoria y se descartan al terminar la petición (CLAUDE.md)."""
+    rid, resp = _rol_documentos(cod, rol)
+    if resp is not None:
+        return resp
+    subidos = [a for a in archivos if a.filename][: cert.MAX_ARCHIVOS]
+    if not subidos:
+        return HTMLResponse(_form_documentos("Sube al menos un documento en PDF.", cod, rol), status_code=400)
+    limitar_subidas(request)
+    datos = [(a.filename, await a.read(cert.MAX_BYTES + 1)) for a in subidos]
+    lecturas = cert.leer_archivos(datos)
+    del datos
+    ctx = docs.contexto(rid, dict(_comunas_terreno())[cod])
+    if ctx is None:
+        return HTMLResponse(_form_documentos(f"El rol {rol} no está en los datos.", cod, rol), status_code=404)
+    cuerpo = docs.html_expediente(ctx, lecturas)
+    del lecturas
+    return HTMLResponse(estilo.informe(cuerpo, estilo.enlace_documentos(rid), "← Volver a la lista de documentos"))
 
 
 @app.get("/oportunidades", response_class=HTMLResponse, dependencies=[Depends(limitar)])

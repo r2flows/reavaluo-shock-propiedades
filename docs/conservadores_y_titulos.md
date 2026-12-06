@@ -110,3 +110,56 @@ A pedido del usuario, el servicio quedó **sin clave** en todas sus rutas: pre-i
 - Límites por IP: 60 consultas cada 10 minutos y 20 lecturas de certificados cada 10 minutos.
 - Riesgo asumido: cualquiera puede consultar el pre-informe de cualquier rol. El pre-informe no trae datos personales, porque el catastro y el F2890 no tienen nombres. Los nombres solo aparecen si el propio usuario sube un certificado, y solo se le muestran a él.
 - Para volver a cerrar una ruta, se cambia `Depends(limitar)` por `Depends(autenticar)` en `src/titulos/app.py`.
+
+## 7. Documentos de la propiedad: encargos a pedido sin guardar nada (06-12-2026)
+
+**Decisiones del usuario:**
+- El cliente pide y paga cada documento con su propia cuenta. El servicio le dice qué pedir, a quién, con qué datos, cuánto cuesta y cuánto tarda.
+- No hay bots contra el Conservador, la Tesorería ni los municipios, y no se compra a nombre del cliente.
+- No se guarda nada, así que no hace falta cambiar la regla de CLAUDE.md:
+  - la lista se calcula a partir del rol, y el enlace `/documentos?cod=…&rol=…` la vuelve a generar;
+  - los documentos que se suben se leen en memoria dentro de la petición, se muestran y se descartan.
+- Fuentes: Conservador, deuda de contribuciones (Tesorería) y Dirección de Obras.
+
+**Ruta `/documentos`** (`src/titulos/documentos.py`):
+- **Apertura:** pide comuna y rol o dirección, ambos obligatorios. Va por GET, para que la lista quede en un enlace.
+- **Lista:**
+  - se arma con los trámites de la carpeta (`src/producto/carpeta.py`, `TRAMITES`) y las reglas de diligencia;
+  - cada trámite trae cómo pedirlo, el costo, el plazo y los datos que exigen, según `src/etl/ref/tramites_documentos.csv`, con su estado de verificación y fecha de consulta;
+  - suma la recepción final si el SII registra superficie construida.
+- **Datos para el Conservador:**
+  - El Conservador exige foja, número y año de la inscripción, y esos datos no están en el SII.
+  - El F2890 sí da la fecha de la última inscripción.
+  - La página indica sacarlos del título del vendedor, o del índice de propiedad del Conservador por apellido, comuna y año.
+- **Expediente cruzado** (POST con los PDF):
+  - `src/titulos/certificados.py` reconoce además el certificado de deuda de la Tesorería, el Certificado de Informaciones Previas y la recepción final. De los documentos de la Tesorería y la Dirección de Obras no extrae nombres ni RUT.
+  - Cruces nuevos:
+    - deuda vigente, y un certificado de deuda de más de un mes;
+    - m² recibidos frente a m² del catastro (ampliaciones sin recepción);
+    - afectación a utilidad pública, y vivienda no permitida en un rol habitacional;
+    - zona del plan regulador.
+  - El semáforo por tema marca «falta el documento» en dominio, gravámenes y deuda.
+- **Sin escritura en disco:**
+  - Starlette pasaba a un archivo temporal las subidas de más de 1 MB.
+  - Ahora `MultiPartParser.max_file_size` es mayor que el tope de 40 MB por petición, y el middleware `tope_subidas` rechaza las subidas más grandes (413) o sin tamaño declarado (411) antes de leerlas.
+  - Esto corrige también la carpeta y el pre-informe.
+
+**Fuentes verificadas el 06-12-2026:**
+- **CBR de Santiago** (fichas 436, 457 y 30436 de ChileAtiende):
+  - copia con vigencia: $4.600;
+  - gravámenes (GP): $6.600, y $2.000 más con litigios;
+  - carpeta de 10 años: $13.500.
+  - Todos piden foja, número y año.
+- **Jurisdicción del CBR de Santiago** (conservador.cl/informacion/acerca/jurisdiccion), que publica 26 comunas:
+  - quedan verificadas las 22 de nuestra lista;
+  - La Florida solo hasta el límite de Diego Portales, así que queda `por_verificar`;
+  - también lista Colina, Lampa y Til-Til.
+- Los términos de uso de conservador.cl no mencionan el acceso automatizado. No aplica, porque no automatizamos.
+- **Tesorería** (ficha 4393): el certificado de deuda es gratis e inmediato, pide región, comuna y rol, tiene un captcha y vale un mes.
+- **Dirección de Obras:**
+  - DOM en Línea (Minvu) ofrece más de 80 trámites con ClaveÚnica en los municipios que lo usan.
+  - La planilla de comunas adheridas que enlaza minvu.gob.cl está eliminada, así que los trámites municipales siguen `por_verificar` por comuna.
+
+**Pendiente:**
+- verificar los CBR de Puente Alto, San Bernardo y Pedro Aguirre Cerda, y el resto de La Florida;
+- verificar, para cada una de las 34 Direcciones de Obras, el canal, el costo y el plazo del Certificado de Informaciones Previas y de la recepción final.

@@ -121,7 +121,7 @@ dl{grid-template-columns:1fr}dt{margin-top:6px}}
 .niv,.caja{-webkit-print-color-adjust:exact;print-color-adjust:exact}a[href]:after{content:""}}
 """
 
-NAV = (("__ATLAS__", "Mapa"), ("reclamo", "Avalúo 2027"), ("carpeta", "Carpeta"), ("terreno", "Terreno"),
+NAV = (("__ATLAS__", "Mapa"), ("reclamo", "Avalúo 2027"), ("carpeta", "Carpeta"), ("documentos", "Documentos"), ("terreno", "Terreno"),
        ("oportunidades", "Oportunidades"), ("titulos", "Títulos"))
 
 
@@ -143,21 +143,30 @@ def plantilla(ancho: bool = False) -> str:
     return doc.replace("{", "{{").replace("}", "}}").replace("\x00T", "{titulo}").replace("\x00C", "{cuerpo}")
 
 
-def informe(cuerpo_html: str, volver: str, texto_volver: str = "← Otra propiedad") -> str:
-    """Pone la barra, el enlace de vuelta y el contenedor <main> en un informe completo (pre-informe, revisión de avalúo, carpeta)."""
+def enlace_documentos(rid: str) -> str:
+    """Enlace a la lista de documentos a pedir de un rol completo (comuna SII-manzana-predio)."""
+    cod, mz, pr = rid.split("-")
+    return f"documentos?cod={int(cod)}&rol={int(mz)}-{int(pr)}"
+
+
+def informe(cuerpo_html: str, volver: str, texto_volver: str = "← Otra propiedad", documentos: str | None = None) -> str:
+    """Pone la barra, el enlace de vuelta y el contenedor <main> en un informe completo (pre-informe, revisión de avalúo, carpeta).
+
+    documentos: enlace a la lista de documentos a pedir del mismo rol (ver enlace_documentos)."""
     if "<body>" not in cuerpo_html or "</body>" not in cuerpo_html:
         return cuerpo_html  # documento sin cuerpo estándar: se entrega tal cual
     i, j = cuerpo_html.index("<body>") + len("<body>"), cuerpo_html.rindex("</body>")
-    return (cuerpo_html[:i] + barra() + f'<main class="informe"><p class="volver no-print"><a href="{html.escape(volver)}">{texto_volver}</a></p>'
+    doc = f' · <a href="{html.escape(documentos)}">Conseguir los documentos de esta propiedad →</a>' if documentos else ""
+    return (cuerpo_html[:i] + barra() + f'<main class="informe"><p class="volver no-print"><a href="{html.escape(volver)}">{texto_volver}</a>{doc}</p>'
             + cuerpo_html[i:j] + "</main>" + cuerpo_html[j:])
 
 
 def formulario(accion: str, campo_comuna: str, opciones: list[tuple[str, str]], seleccion: str | None, campo_rol: str, valor: str,
-               ejemplo: str, boton: str) -> str:
-    """Formulario de apertura: solo comuna y rol o dirección, ambos obligatorios."""
+               ejemplo: str, boton: str, metodo: str = "post") -> str:
+    """Formulario de apertura: solo comuna y rol o dirección, ambos obligatorios. metodo="get" deja un enlace reutilizable."""
     ops = (f'<option value="" disabled{" selected" if not seleccion else ""}>Elige la comuna</option>'
            + "".join(f'<option value="{html.escape(v)}"{" selected" if v == seleccion else ""}>{html.escape(t)}</option>' for v, t in opciones))
-    return (f'<form class="tarjeta" method="post" action="{accion}">'
+    return (f'<form class="tarjeta" method="{metodo}" action="{accion}">'
             f'<label for="comuna">Comuna</label><select id="comuna" name="{campo_comuna}" required>{ops}</select>'
             f'<label for="rol">Rol o dirección</label>'
             f'<input id="rol" name="{campo_rol}" required maxlength="120" value="{html.escape(valor)}" autocomplete="off" placeholder="{html.escape(ejemplo)}">'
@@ -176,5 +185,6 @@ ICONOS = {
     "carpeta": _ic('<path d="M4 7.5a1.5 1.5 0 0 1 1.5-1.5H10l2 2h6.5A1.5 1.5 0 0 1 20 9.5v8a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5z"/><path d="M8 13h8"/>'),
     "terreno": _ic('<path d="M3 18.5h18"/><path d="m4 18.5 5-8 3.5 5 2.5-3.5 5 6.5"/><circle cx="16.5" cy="6.5" r="2"/>'),
     "grafico": _ic('<path d="M4 20h16"/><path d="M7 16v-4M12 16V7M17 16v-6"/>'),
+    "documentos": _ic('<path d="M7 3.5h7l4 4V20.5H7z"/><path d="M14 3.5v4h4"/><path d="m9.5 14 2 2 3.5-4"/>'),
     "titulos": _ic('<path d="M7 3.5h7l4 4V20.5H7z"/><path d="M14 3.5v4h4"/><path d="M9.5 12h6M9.5 15.5h6"/>'),
 }

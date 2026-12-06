@@ -43,5 +43,6 @@ def test_prueba_de_humo_cubre_todas_las_rutas(monkeypatch):
     posts = {r.path for r in modapp.app.routes if "POST" in getattr(r, "methods", set())}
     probadas = {g.split("?")[0] for g, _, _ in pub.GETS} | {"/version", "/mapa/data/{nombre}"}
     assert gets <= probadas, gets - probadas
-    assert posts == {"/informe", "/reclamo", "/terreno", "/carpeta"}  # las cuatro que prueba probar() con el rol de muestra
+    # las cuatro que prueba probar() con el rol de muestra, más /documentos (subida de PDF: tests/test_documentos.py)
+    assert posts == {"/informe", "/reclamo", "/terreno", "/carpeta", "/documentos"}
     assert [f"/mapa/data/{f}" for f in modapp.ATLAS_JSON] == pub.JSON_ATLAS
