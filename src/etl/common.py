@@ -6,6 +6,7 @@ import json
 import os
 from collections import Counter
 from dataclasses import dataclass, field
+from functools import cache
 from pathlib import Path
 
 import polars as pl
@@ -30,6 +31,20 @@ GRAN_SANTIAGO = (
     15103, 15105, 15108, 15128, 15132, 15151, 15152, 15160, 15161, 16106, 16110, 16131, 16153, 16154, 16162, 16163,
     16164, 16165, 16301, 16401,
 )
+
+
+@cache
+def _nombres_rm() -> dict[int, str]:
+    t = pl.read_csv(REF / "comunas_rm_nombres.csv", separator=";", schema={"cod_comuna": pl.Int32, "nombre": pl.Utf8})
+    return dict(zip(t["cod_comuna"], t["nombre"]))
+
+
+def nombre_comuna(cod: int, respaldo: str = "") -> str:
+    """Nombre para mostrar, con tildes (Región Metropolitana: src/etl/ref/comunas_rm_nombres.csv).
+
+    comunas.csv trae los nombres del SII en mayúsculas y sin tildes («NUNOA»); fuera de la RM se usa el respaldo en
+    formato título."""
+    return _nombres_rm().get(int(cod)) or str(respaldo).title()
 
 
 def comunas() -> pl.DataFrame:

@@ -20,7 +20,7 @@ from dataclasses import dataclass
 
 import polars as pl
 
-from src.etl.common import URL_ATLAS
+from src.etl.common import URL_ATLAS, nombre_comuna
 from src.titulos import preinforme as pi
 
 MAX_FILAS = 30
@@ -51,7 +51,7 @@ def resumen_comunas() -> str:
     n = pl.read_csv(pi.REF / "comunas.csv", separator=";", schema_overrides={"cod_comuna": pl.Int32})
     c = c.join(n, on="cod_comuna").sort("ab_por_mil_casas", descending=True)
     filas = "".join(
-        f"<tr><td><a href='oportunidades?cod={r['cod_comuna']}'>{html.escape(str(r['nombre_sii']).title())}</a></td><td class=n>{r['ab_por_mil_casas']:.0f}</td>"
+        f"<tr><td><a href='oportunidades?cod={r['cod_comuna']}'>{html.escape(nombre_comuna(r['cod_comuna'], r['nombre_sii']))}</a></td><td class=n>{r['ab_por_mil_casas']:.0f}</td>"
         f"<td class=n>{r['nivel_A']:,}</td><td class=n>{r['nivel_B']:,}</td><td class=n>{r['terreno_ab_m2'] / 10_000:,.0f} ha</td><td class=n>{r['ahorro']:,}</td></tr>".replace(",", ".")
         for r in c.iter_rows(named=True))
     return ("<h2>Comunas</h2><table class='lista'><thead><tr><th>Comuna</th><th class=n>A y B por cada 1.000 casas</th><th class=n>Nivel A</th><th class=n>Nivel B</th>"
@@ -72,7 +72,7 @@ def comunas() -> list[tuple[int, str]]:
         return []
     c = pl.read_parquet(f, columns=["cod_comuna"])
     n = pl.read_csv(pi.REF / "comunas.csv", separator=";", schema_overrides={"cod_comuna": pl.Int32})
-    return [(int(k), str(v).title()) for k, v in c.join(n, on="cod_comuna").sort("nombre_sii").select("cod_comuna", "nombre_sii").iter_rows()]
+    return [(int(k), nombre_comuna(k, v)) for k, v in c.join(n, on="cod_comuna").sort("nombre_sii").select("cod_comuna", "nombre_sii").iter_rows()]
 
 
 def filtrar(op: pl.DataFrame, f: Filtros) -> pl.DataFrame:

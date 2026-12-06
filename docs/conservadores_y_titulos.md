@@ -86,11 +86,10 @@ El usuario aprobó el servicio privado con clave, la opción E (lector de certif
 - **Código:** `src/titulos/app.py` (FastAPI) y `certificados.py`, que lee el texto del PDF y extrae fojas, número, año, roles, personas con cédula, montos y cargas, y luego cruza con el F2890.
 - **Datos:** `src.titulos.empaquetar` deja unos 210 MB en `privado/servicio/datos`. `src.titulos.construir_servicio` arma `privado/servicio/build`. Ambas carpetas están fuera de git.
 - **Seguridad:**
-  - HTTP Basic sobre HTTPS, con usuario y clave en variables de Railway; copia local en `.env`.
-  - Bloqueo de 15 minutos tras 10 intentos fallidos por IP.
+  - Rutas abiertas desde el 28-11-2026 (§6), con límite de consultas por IP. HTTP Basic (`autenticar`) queda disponible para volver a cerrar una ruta, con bloqueo de 15 minutos tras 10 intentos fallidos por IP.
   - Respuestas `no-store` y `noindex`, con CSP estricta.
   - Sin registro de accesos, sin base de datos y sin escritura de archivos.
-  - El servicio no parte sin una clave de al menos 16 caracteres.
+  - Desde el 06-12-2026 las credenciales son opcionales para arrancar; una ruta cerrada sin credenciales válidas (clave de al menos 16 caracteres) responde 503 y no se abre.
 - **Rutas (desde el 06-12-2026, etapa 2 de integración):** `/` portada con las herramientas por público; `/titulos` pre-informe (antes en `/`); `/reclamo`, `/carpeta`, `/terreno`, `/oportunidades`; `/mapa/` el atlas del avalúo, que antes era un sitio aparte. El servicio `atlas-avaluo-santiago` queda como redirección a `/mapa/` (`web/deploy/`). El atlas tiene su propia CSP (d3 de cdnjs y fuentes de Google) y se puede guardar en caché; el resto mantiene la CSP estricta.
 - **Actualizar (desde el 06-12-2026):** `.venv/bin/python -m src.publicar` corre los tests, revisa que los datos sean posteriores a su código, construye (atlas, paquete de datos si cambió y carpeta de despliegue) y prueba el paquete construido en local. Con `--desplegar` (y `RAILWAY_PROYECTO` en el entorno) además hace `railway up` y repite la prueba en producción cuando `/version` cambia. La redirección del atlas antiguo se despliega una sola vez desde `web/deploy/` con `railway up --ci --service atlas-avaluo-santiago`.
 - **Límites:**

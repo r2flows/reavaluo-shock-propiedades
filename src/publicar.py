@@ -153,7 +153,7 @@ GETS = [
     ("/terreno", 200, "Ficha de terreno"),
     ("/carpeta", 200, "Carpeta"),
     ("/oportunidades", 200, "Oportunidades por comuna"),
-    ("/oportunidades?cod=15105", 200, '<option value="15105" selected>'),
+    ("/oportunidades?cod=15105", 200, '<option value="15105" selected>Ñuñoa</option>'),
     ("/mapa", 308, ""),
     ("/mapa/", 200, "const ENLACES = {"),
 ]
@@ -207,9 +207,9 @@ def prueba_local() -> str:
     version = (BUILD / "VERSION").read_text().strip()
     port = puerto_libre()
     env = {k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", "URL_ATLAS", "URL_SERVICIO")}
-    # Las variables de clave solo las exige el arranque (código heredado); en local van valores de prueba.
-    env.update(PORT=str(port), PREINFORME_DATOS=str(BUILD / "datos"), PREINFORME_USUARIO="prueba-local",
-               PREINFORME_CLAVE="clave-de-prueba-local-123", POLARS_MAX_THREADS="4")
+    env.update(PORT=str(port), PREINFORME_DATOS=str(BUILD / "datos"), POLARS_MAX_THREADS="4")
+    for k in ("PREINFORME_USUARIO", "PREINFORME_CLAVE"):  # se prueba que el servicio arranca sin credenciales
+        env.pop(k, None)
     proc = subprocess.Popen([str(PY), "-m", "src.titulos.app"], cwd=BUILD, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
     base = f"http://127.0.0.1:{port}"
     try:

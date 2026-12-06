@@ -2,15 +2,16 @@
 
 Acceso (decisión del usuario, 28-11-2026): todas las rutas son abiertas, con un límite de consultas por IP para impedir
 la extracción masiva (60 cada 10 minutos) y uno más estricto para la lectura de certificados (20 cada 10 minutos).
-Los certificados del Conservador que sube el usuario se siguen procesando solo en memoria (CLAUDE.md). Las credenciales
-PREINFORME_* y `autenticar` se conservan para volver a cerrar una ruta si hace falta.
+Los certificados del Conservador que sube el usuario se siguen procesando solo en memoria (CLAUDE.md). `autenticar` se
+conserva para volver a cerrar una ruta si hace falta (dependencies=[Depends(autenticar)]); desde el 06-12-2026 las
+credenciales ya no se exigen para arrancar, y una ruta cerrada sin credenciales configuradas responde 503 (no se abre).
 
 Variables de entorno:
-  PREINFORME_USUARIO, PREINFORME_CLAVE   credenciales de acceso (HTTP Basic sobre HTTPS). Sin ellas el servicio no parte.
+  PREINFORME_USUARIO, PREINFORME_CLAVE   opcionales: credenciales (HTTP Basic sobre HTTPS) para rutas con `autenticar`.
   PREINFORME_DATOS                       carpeta con los datos empaquetados (src.titulos.empaquetar)
 Privacidad (CLAUDE.md): los certificados subidos se procesan en memoria y se descartan; no hay base de datos, no se
 escriben archivos y el registro de accesos está desactivado. Respuestas con no-store y noindex.
-Local: PREINFORME_USUARIO=u PREINFORME_CLAVE=c PREINFORME_DATOS=privado/servicio/datos .venv/bin/python -m src.titulos.app
+Local: PREINFORME_DATOS=privado/servicio/datos .venv/bin/python -m src.titulos.app   (o src.publicar, que construye y prueba)
 """
 
 from __future__ import annotations
@@ -25,7 +26,7 @@ from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, Upload
 from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, RedirectResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 
-from src.etl.common import REF, ROOT, URL_ATLAS
+from src.etl.common import REF, ROOT, URL_ATLAS, nombre_comuna
 from src.titulos import certificados as cert
 from src.producto import expediente as exp
 from src.producto import carpeta as car
@@ -36,8 +37,7 @@ from src.titulos import preinforme as pi
 
 USUARIO = os.environ.get("PREINFORME_USUARIO", "")
 CLAVE = os.environ.get("PREINFORME_CLAVE", "")
-if len(CLAVE) < 16 or not USUARIO:
-    raise RuntimeError("Faltan PREINFORME_USUARIO y PREINFORME_CLAVE (mínimo 16 caracteres)")
+CREDENCIALES = bool(USUARIO) and len(CLAVE) >= 16
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 basic = HTTPBasic(realm="Pre-informe de titulos")
@@ -81,6 +81,8 @@ def limitar_subidas(req: Request) -> None:
 
 
 def autenticar(req: Request, cred: HTTPBasicCredentials = Depends(basic)) -> None:
+    if not CREDENCIALES:  # sin credenciales válidas una ruta cerrada queda cerrada
+        raise HTTPException(503, "Ruta cerrada: faltan PREINFORME_USUARIO y PREINFORME_CLAVE (mínimo 16 caracteres)")
     q, ahora = FALLOS[ip(req)], time.time()
     while q and ahora - q[0] > VENTANA:
         q.popleft()
@@ -353,7 +355,7 @@ PORTADA = f"""<h1>Avalúo y propiedades · Gran Santiago</h1>
 
 def _comunas_terreno() -> list[tuple[int, str]]:
     c = ter.comunas_con_datos()
-    return [(int(k), str(n).title()) for k, n in zip(c["cod_comuna"], c["nombre_sii"])]
+    return [(int(k), nombre_comuna(k, n)) for k, n in zip(c["cod_comuna"], c["nombre_sii"])]
 
 
 def _form_terreno(error: str = "", cod: int | None = None, q: str = "") -> str:
