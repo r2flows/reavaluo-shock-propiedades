@@ -86,3 +86,27 @@ def test_csp_permite_solo_las_fuentes(monkeypatch):
     modapp = _app(monkeypatch)
     csp = TestClient(modapp.app).get("/").headers["content-security-policy"]
     assert "font-src https://fonts.gstatic.com" in csp and "script-src" not in csp
+
+
+def test_dominio_canonico_redirige_la_url_de_railway(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    modapp = _app(monkeypatch)
+    viejo = {"host": "preinforme-titulos-production.up.railway.app"}
+    c = TestClient(modapp.app)
+    assert c.get("/carpeta?x=1", headers=viejo, follow_redirects=False).status_code == 200  # sin la variable no redirige
+    monkeypatch.setattr(modapp, "DOMINIO_CANONICO", "avalia.agentloop.lat")
+    r = c.get("/carpeta?x=1", headers=viejo, follow_redirects=False)
+    assert r.status_code == 301 and r.headers["location"] == "https://avalia.agentloop.lat/carpeta?x=1"
+    assert c.get("/salud", headers=viejo, follow_redirects=False).status_code == 200  # chequeo de salud de Railway
+    assert c.get("/carpeta", headers={"host": "avalia.agentloop.lat"}, follow_redirects=False).status_code == 200
+
+
+def test_marca_avalia_y_noindex_en_paginas_por_rol(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    modapp = _app(monkeypatch)
+    t = TestClient(modapp.app).get("/").text
+    assert "<title>Avalia · Avalúo y propiedades del Gran Santiago</title>" in t and "noindex" not in t and 'name="description"' in t
+    assert 'class="marca"' in t and ">Avalia <span>" in t
+    assert "noindex" in modapp.PAGINA_PRIVADA and "noindex" in modapp.PAGINA_ANCHA and "noindex" not in modapp.PAGINA

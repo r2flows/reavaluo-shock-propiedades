@@ -82,7 +82,10 @@ El usuario aprobó el servicio privado con clave, la opción E (lector de certif
 - Vincular un rol con su dueño solo se permite en el servicio privado de títulos, con certificados que el usuario sube para un encargo concreto. Se procesan en memoria, se muestran y se descartan.
 - Siguen prohibidos los logs, la publicación y los índices masivos rol→dueño.
 
-**Servicio** `preinforme-titulos` (Railway, mismo proyecto que el atlas):
+**Servicio** `preinforme-titulos` (Railway, mismo proyecto que el atlas). Desde el 06-12-2026 la marca es **Avalia** y el dominio
+**https://avalia.agentloop.lat** (CNAME en Namecheap hacia Railway). Con la variable `DOMINIO_CANONICO=avalia.agentloop.lat`
+la URL vieja `*.up.railway.app` redirige con 301 a la misma ruta, salvo `/salud` y `/version`. Medición agregada sin datos
+personales, contacto y aviso de privacidad: ver `docs/comercial/plan.md`.
 - **Código:** `src/titulos/app.py` (FastAPI) y `certificados.py`, que lee el texto del PDF y extrae fojas, número, año, roles, personas con cédula, montos y cargas, y luego cruza con el F2890.
 - **Datos:** `src.titulos.empaquetar` deja unos 210 MB en `privado/servicio/datos`. `src.titulos.construir_servicio` arma `privado/servicio/build`. Ambas carpetas están fuera de git.
 - **Seguridad:**

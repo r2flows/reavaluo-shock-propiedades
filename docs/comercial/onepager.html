@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Avalia en una página</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;650;750&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@500&display=swap">
+<style>
+/* VOICE: sobrio y útil, como la ficha de una notaría bien hecha; habla a corredores, dueños y abogados.
+   IDEA: la portada de una carpeta de propiedad: un expediente con su semáforo de riesgos.
+   PICTURE: la carpeta dibujada, con el semáforo por tema y un fragmento del mapa por manzanas.
+   COLOUR and TYPE: tinta azul catastral sobre papel claro (el sistema de diseño de Avalia); Archivo para títulos, IBM Plex para texto y cifras.
+   LAYOUT: banda de título con la carpeta, tres públicos, cómo funciona, cifras y cierre; una sola página imprimible. */
+:root{color-scheme:light dark;--bg:light-dark(#f6f7f5,#0f1720);--surface:light-dark(#fcfcfb,#16212d);--ink:light-dark(#15202b,#e7edf3);--ink2:light-dark(#475467,#a9b6c4);
+--rule:light-dark(#dfe3e6,#2a3846);--accent:light-dark(#1d4e89,#7fb0ea);--soft:light-dark(#e3ecf7,#1b2d44);--ok:#067647;--warn:#b54708;--alt:#b42318;--gris:#475467}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "IBM Plex Sans",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,.marca{font-family:Archivo,system-ui,sans-serif;margin:0}
+.hoja{max-width:1040px;margin:0 auto;padding:clamp(20px,4vw,48px) max(5vw,16px)}
+.marca{font-weight:750;font-size:20px;color:var(--ink)}.marca span{color:var(--accent);font-weight:650}
+.tope{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap;border-bottom:1px solid var(--rule);padding-bottom:12px}
+.beta{font-size:14px;color:var(--ink2)}
+.portada{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:clamp(20px,4vw,48px);align-items:center;padding:clamp(24px,4vw,44px) 0}
+h1{font-size:clamp(32px,4.6vw,48px);line-height:1.05;font-weight:750;text-wrap:balance}
+.lede{font-size:17px;color:var(--ink2);max-width:34em;margin:16px 0 0}
+.url{display:inline-block;margin-top:20px;font:600 17px/1.2 "IBM Plex Mono",monospace;color:var(--accent);text-decoration:none;border-bottom:2px solid var(--accent);padding-bottom:2px}
+.fig{position:relative;aspect-ratio:5/4}.fig svg{position:absolute;inset:0;width:100%;height:100%}
+.publicos{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.pub{background:var(--surface);border:1px solid var(--rule);border-radius:10px;padding:18px}
+.pub h2{font-size:19px;font-weight:650}.pub .q{font-size:14px;color:var(--accent);font-weight:600;margin:0 0 6px}
+.pub ul{margin:10px 0 0;padding-left:1.1em;font-size:15px}.pub li{margin:4px 0}
+.pasos{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin:28px 0 0;padding:0;list-style:none;counter-reset:p}
+.pasos li{counter-increment:p;padding-left:44px;position:relative;font-size:15px}
+.pasos li::before{content:counter(p);position:absolute;left:0;top:0;width:32px;height:32px;border-radius:50%;background:var(--accent);color:#fff;font:700 16px/32px Archivo,sans-serif;text-align:center}
+.pasos b{display:block;font-family:Archivo,sans-serif;font-size:16px}
+.cifras{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin-top:28px;border-top:1px solid var(--rule);border-bottom:1px solid var(--rule);padding:18px 0}
+.cifras b{display:block;font:500 clamp(22px,3vw,30px)/1.1 "IBM Plex Mono",monospace;color:var(--ink);white-space:nowrap}
+.cifras span{font-size:14px;color:var(--ink2)}
+.cierre{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;margin-top:24px}
+.cierre p{margin:0;max-width:40em}
+.aviso{font-size:13px;color:var(--ink2);margin-top:20px}
+@media(max-width:760px){.portada{grid-template-columns:1fr}.publicos,.pasos{grid-template-columns:1fr}.cifras{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media print{body{background:#fff}.hoja{padding:0}.pub{break-inside:avoid}}
+</style>
+</head>
+<body>
+<div class="hoja">
+  <div class="tope"><div class="marca">Avalia <span>Gran Santiago</span></div><div class="beta">Beta gratuita · datos públicos del SII</div></div>
+
+  <section class="portada">
+    <div>
+      <h1>Todo lo público de una propiedad, listo para usar</h1>
+      <p class="lede">Con el rol o la dirección, Avalia arma en segundos el avalúo, las compraventas reales, los riesgos, la contribución 2027 y qué documentos pedir, para cualquier propiedad de las 34 comunas del Gran Santiago.</p>
+      <a class="url" href="https://avalia.agentloop.lat/?utm_source=onepager&amp;utm_campaign=v1">avalia.agentloop.lat</a>
+    </div>
+    <div class="fig" aria-label="Ilustración: carpeta de una propiedad con su semáforo de riesgos y un fragmento del mapa por manzanas">
+      <svg viewBox="0 0 500 400" role="img">
+        <defs>
+          <linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--surface)"/><stop offset="1" stop-color="var(--bg)"/></linearGradient>
+        </defs>
+        <g opacity=".9">
+          <rect x="250" y="30" width="230" height="300" rx="12" fill="var(--soft)"/>
+          <g fill="var(--accent)" opacity=".85">
+            <rect x="268" y="50" width="56" height="44" rx="3"/><rect x="330" y="50" width="40" height="44" rx="3" opacity=".55"/><rect x="376" y="50" width="86" height="44" rx="3" opacity=".3"/>
+            <rect x="268" y="100" width="34" height="60" rx="3" opacity=".4"/><rect x="308" y="100" width="70" height="60" rx="3" opacity=".7"/><rect x="384" y="100" width="78" height="60" rx="3"/>
+            <rect x="268" y="166" width="96" height="40" rx="3" opacity=".25"/><rect x="370" y="166" width="92" height="40" rx="3" opacity=".6"/>
+            <rect x="268" y="212" width="60" height="58" rx="3" opacity=".8"/><rect x="334" y="212" width="128" height="58" rx="3" opacity=".35"/>
+            <rect x="268" y="276" width="194" height="36" rx="3" opacity=".5"/>
+          </g>
+        </g>
+        <rect x="22" y="58" width="300" height="320" rx="12" fill="#000" opacity=".08" transform="translate(6 8)"/>
+        <rect x="22" y="58" width="300" height="320" rx="12" fill="url(#g)" stroke="var(--rule)"/>
+        <path d="M22 70a12 12 0 0 1 12-12h90l14 14h172a12 12 0 0 1 12 12v8H22z" fill="var(--accent)"/>
+        <text x="42" y="122" font-family="Archivo,sans-serif" font-weight="750" font-size="22" fill="var(--ink)">Rol 1234-56</text>
+        <text x="42" y="144" font-family="IBM Plex Sans,sans-serif" font-size="13" fill="var(--ink2)">Carpeta de la propiedad</text>
+        <g font-family="IBM Plex Sans,sans-serif" font-size="13" fill="var(--ink)">
+          <text x="42" y="184">Dominio y títulos</text><rect x="214" y="171" width="88" height="18" rx="4" fill="var(--ok)"/><text x="258" y="184" fill="#fff" font-size="10.5" font-weight="600" text-anchor="middle">sin alertas</text>
+          <text x="42" y="216">Gravámenes</text><rect x="214" y="203" width="88" height="18" rx="4" fill="var(--gris)"/><text x="258" y="216" fill="#fff" font-size="10.5" font-weight="600" text-anchor="middle">falta documento</text>
+          <text x="42" y="248">Contribuciones 2027</text><rect x="214" y="235" width="88" height="18" rx="4" fill="var(--warn)"/><text x="258" y="248" fill="#fff" font-size="10.5" font-weight="600" text-anchor="middle">revisar</text>
+          <text x="42" y="280">Construcciones</text><rect x="214" y="267" width="88" height="18" rx="4" fill="var(--alt)"/><text x="258" y="280" fill="#fff" font-size="10.5" font-weight="600" text-anchor="middle">alerta</text>
+        </g>
+        <line x1="42" y1="304" x2="302" y2="304" stroke="var(--rule)"/>
+        <text x="42" y="330" font-family="IBM Plex Mono,monospace" font-size="13" fill="var(--ink2)">Avalúo fiscal</text>
+        <text x="302" y="330" font-family="IBM Plex Mono,monospace" font-size="13" fill="var(--ink)" text-anchor="end">$185.400.000</text>
+        <text x="42" y="354" font-family="IBM Plex Mono,monospace" font-size="13" fill="var(--ink2)">Última venta</text>
+        <text x="302" y="354" font-family="IBM Plex Mono,monospace" font-size="13" fill="var(--ink)" text-anchor="end">mar. 2018</text>
+      </svg>
+    </div>
+  </section>
+
+  <section class="publicos">
+    <div class="pub"><p class="q">Corredores y brokers</p><h2>Carpeta y documentos</h2>
+      <ul><li>Ficha, compraventas reales y comparables del barrio</li><li>Semáforo de riesgos: herencias, gravámenes, ampliaciones</li><li>Qué pedir al Conservador, a la Tesorería y al municipio, cuánto cuesta y con qué datos</li></ul></div>
+    <div class="pub"><p class="q">Dueños</p><h2>Revisión de avalúo 2027</h2>
+      <ul><li>Cuánto pagarías de contribuciones en 2027, en 3 escenarios</li><li>Indicios técnicos de error en tu avalúo</li><li>Ventas comparables y cómo reclamar</li></ul></div>
+    <div class="pub"><p class="q">Abogados y compradores</p><h2>Títulos y terreno</h2>
+      <ul><li>Transferencias informadas al SII y alertas para el estudio de títulos</li><li>Cruce automático de los certificados que subes, sin guardarlos</li><li>Urbano o rural, suelos y riesgos de un terreno</li></ul></div>
+  </section>
+
+  <ol class="pasos">
+    <li><b>Escribe el rol o la dirección</b>Como aparece en la boleta de contribuciones, o la calle y el número.</li>
+    <li><b>Recibe el informe</b>Listo para imprimir o guardar como PDF, sin registrarte.</li>
+    <li><b>Sube tus certificados</b>Los cruzamos con lo que registra el SII y te mostramos lo que no calza.</li>
+  </ol>
+
+  <div class="cifras">
+    <div><b>34</b><span>comunas del Gran Santiago</span></div>
+    <div><b>2,18 M</b><span>viviendas en el catastro</span></div>
+    <div><b>3</b><span>catastros del SII (2021 a 2026)</span></div>
+    <div><b>$0</b><span>durante la beta</span></div>
+  </div>
+
+  <div class="cierre">
+    <p><b>Pruébala con una propiedad tuya.</b> Si quieres una demo para tu equipo, escríbenos desde el botón de contacto del sitio.</p>
+    <a class="url" href="https://avalia.agentloop.lat/carpeta?utm_source=onepager&amp;utm_campaign=v1">avalia.agentloop.lat/carpeta</a>
+  </div>
+  <p class="aviso">Fuentes: detalle catastral del SII (2021-2S, 2022-1S y 2026-2S), compraventas informadas en el Formulario 2890 y UF del SII. Las cifras son referenciales y las de 2027 son estimaciones no oficiales: no reemplazan una tasación, un estudio de títulos ni una asesoría tributaria. No guardamos qué propiedad consultas ni los documentos que subes. La propiedad de la ilustración es un ejemplo.</p>
+</div>
+</body>
+</html>

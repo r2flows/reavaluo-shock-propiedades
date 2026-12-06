@@ -78,9 +78,10 @@ def test_servicio_abierto_cabeceras(monkeypatch):
     assert c.get("/salud").text == "ok"
     r = c.get("/titulos")  # abierto desde el 28-11-2026 (en / hasta la etapa 2 de integración)
     assert r.status_code == 200 and "Pre-informe" in r.text
-    assert r.headers["cache-control"] == "no-store" and "noindex" in r.headers["x-robots-tag"]
+    # La apertura es una página general: se deja indexar (marketing, 06-12-2026). Lo que es por rol lleva noindex.
+    assert r.headers["cache-control"] == "no-store" and "x-robots-tag" not in r.headers
     r = c.post("/informe", data={"rol": "zzqxw 99999", "comuna": "Santiago"})  # texto que no es rol: se busca como dirección
-    assert r.status_code == 404 and "Sin resultados" in r.text
+    assert r.status_code == 404 and "Sin resultados" in r.text and "noindex" in r.headers["x-robots-tag"]
 
 
 def test_rutas_abiertas_con_limite(monkeypatch):

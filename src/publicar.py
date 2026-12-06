@@ -35,7 +35,8 @@ from src.etl.common import ROOT
 PY = ROOT / ".venv" / "bin" / "python"
 BUILD = ROOT / "privado" / "servicio" / "build"
 DATOS = ROOT / "privado" / "servicio" / "datos"
-URL_PRODUCCION = os.environ.get("URL_PRODUCCION", "https://preinforme-titulos-production.up.railway.app")
+URL_PRODUCCION = os.environ.get("URL_PRODUCCION", "https://avalia.agentloop.lat")
+URL_RAILWAY = "https://preinforme-titulos-production.up.railway.app"  # URL vieja: redirige con 301 si DOMINIO_CANONICO está definido
 SERVICIO_RAILWAY = "preinforme-titulos"
 # Railway rechazó una subida de 259 MB (28-11-2026) y aceptó 184 MB: se avisa sobre este umbral.
 LIMITE_MB = 230
@@ -147,12 +148,13 @@ def muestra() -> dict:
 # Rutas GET: (ruta, código esperado, texto que debe aparecer). Un test verifica que cubren todas las rutas del servicio.
 GETS = [
     ("/salud", 200, "ok"),
-    ("/", 200, "Avalúo y propiedades"),
+    ("/", 200, "Avalia · Avalúo y propiedades"),
     ("/titulos", 200, "Pre-informe de títulos"),
     ("/reclamo", 200, "Revisión de avalúo"),
     ("/terreno", 200, "Ficha de terreno"),
     ("/carpeta", 200, "Carpeta"),
     ("/documentos", 200, "Documentos de la propiedad"),
+    ("/privacidad", 200, "Cómo tratamos tus datos"),
     ("/oportunidades", 200, "Oportunidades por comuna"),
     ("/oportunidades?cod=15105", 200, '<option value="15105" selected>Ñuñoa</option>'),
     ("/mapa", 308, ""),
@@ -237,6 +239,27 @@ def prueba_local() -> str:
     return version
 
 
+def url_produccion() -> str:
+    """El dominio de la marca si ya responde; si no (DNS o certificado pendientes), la URL de Railway, con aviso."""
+    try:
+        pedir(URL_PRODUCCION + "/salud", timeout=15)
+        return URL_PRODUCCION
+    except OSError as e:
+        print(f"  aviso: {URL_PRODUCCION} no responde ({e.__class__.__name__}); se prueba en {URL_RAILWAY}", flush=True)
+        return URL_RAILWAY
+
+
+def revisar_redireccion(base: str) -> None:
+    """Informa si la URL vieja ya redirige al dominio de la marca (depende de DOMINIO_CANONICO en Railway)."""
+    if base == URL_RAILWAY:
+        return
+    c, _, h = pedir(URL_RAILWAY + "/carpeta")
+    if c == 301 and h.get("location", h.get("Location", "")).startswith(URL_PRODUCCION):
+        print(f"  ok  {URL_RAILWAY} redirige a {URL_PRODUCCION}", flush=True)
+    else:
+        print(f"  aviso: {URL_RAILWAY} responde {c} sin redirigir (definir DOMINIO_CANONICO en Railway)", flush=True)
+
+
 def desplegar(version: str) -> None:
     proyecto = os.environ.get("RAILWAY_PROYECTO")
     if not proyecto:
@@ -244,17 +267,19 @@ def desplegar(version: str) -> None:
     r = subprocess.run(["railway", "up", "--ci", "--service", SERVICIO_RAILWAY, "--project", proyecto, "--environment", "production"], cwd=BUILD)
     if r.returncode:
         falla("railway up terminó con error")
-    print(f"  esperando que {URL_PRODUCCION} sirva la versión {version!r}…", flush=True)
+    base = url_produccion()
+    print(f"  esperando que {base} sirva la versión {version!r}…", flush=True)
     for _ in range(60):
         try:
-            if pedir(URL_PRODUCCION + "/version", timeout=10)[1].strip() == version:
+            if pedir(base + "/version", timeout=10)[1].strip() == version:
                 break
         except OSError:
             pass
         time.sleep(5)
     else:
         falla("producción no cambió de versión en 5 minutos")
-    fallas = probar(URL_PRODUCCION, version)
+    fallas = probar(base, version)
+    revisar_redireccion(base)
     if fallas:
         falla(f"producción: {len(fallas)} falla(s). Revisar o volver a la versión anterior desde Railway.")
 

@@ -41,7 +41,8 @@ def test_prueba_de_humo_cubre_todas_las_rutas(monkeypatch):
     importlib.reload(modapp)
     gets = {r.path for r in modapp.app.routes if "GET" in getattr(r, "methods", set())}
     posts = {r.path for r in modapp.app.routes if "POST" in getattr(r, "methods", set())}
-    probadas = {g.split("?")[0] for g, _, _ in pub.GETS} | {"/version", "/mapa/data/{nombre}"}
+    # /estadisticas (clave) y /contacto (depende de CONTACTO_* en el entorno) se prueban en tests/test_metricas.py
+    probadas = {g.split("?")[0] for g, _, _ in pub.GETS} | {"/version", "/mapa/data/{nombre}", "/estadisticas", "/contacto"}
     assert gets <= probadas, gets - probadas
     # las cuatro que prueba probar() con el rol de muestra, más /documentos (subida de PDF: tests/test_documentos.py)
     assert posts == {"/informe", "/reclamo", "/terreno", "/carpeta", "/documentos"}

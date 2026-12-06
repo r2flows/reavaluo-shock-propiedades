@@ -11,6 +11,8 @@ Sin JavaScript: la política de seguridad del servicio no lo permite fuera del a
 from __future__ import annotations
 
 import html
+import os
+import re
 
 from src.etl.common import URL_ATLAS
 
@@ -57,6 +59,10 @@ span.eye{display:block}
 .caja.fuerte{background:var(--alto-soft);border-left-color:var(--alto);color:var(--ink)}
 .nota,.pie{font-size:.84rem;color:var(--ink-2)}
 .pie{margin-top:2.5em;padding-top:12px;border-top:1px solid var(--rule)}
+.contacto{margin:2em 0 0;padding:14px 16px;border:1px solid var(--rule);border-radius:var(--radius);background:var(--surface);display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center}
+.contacto strong{font-family:Archivo,system-ui,sans-serif;font-size:1rem;margin-right:auto}
+.contacto a{font-weight:600}
+.sitio{max-width:760px;margin:2.5em auto 1.5em;padding:0 20px;font-size:.8rem;color:var(--ink-2)}
 .err{color:var(--alto);font-weight:600;background:var(--alto-soft);border-radius:var(--radius);padding:8px 12px}
 small{color:var(--ink-3);font-weight:400}
 /* Formularios */
@@ -116,7 +122,7 @@ table.lista thead{display:none}table.lista tr{display:block;border:1px solid var
 table.lista td{display:block;border:0;padding:3px 6px}table.lista td.n{text-align:left}
 table.lista td[data-l]:not([data-l=''])::before{content:attr(data-l) " · ";color:var(--ink-3);font-size:.75rem}
 dl{grid-template-columns:1fr}dt{margin-top:6px}}
-@media print{.barra,.no-print,.volver{display:none}body{background:#fff;font-size:11pt}main,body>*{max-width:none;padding:0}
+@media print{.barra,.no-print,.volver,.contacto,.sitio{display:none}body{background:#fff;font-size:11pt}main,body>*{max-width:none;padding:0}
 :root{--ink:#000;--ink-2:#444;--ink-3:#666;--rule:#ccc;--bg:#fff;--surface:#fff}h2{break-after:avoid}tr{break-inside:avoid}
 .niv,.caja{-webkit-print-color-adjust:exact;print-color-adjust:exact}a[href]:after{content:""}}
 """
@@ -127,19 +133,28 @@ NAV = (("__ATLAS__", "Mapa"), ("reclamo", "Avalúo 2027"), ("carpeta", "Carpeta"
 
 def barra() -> str:
     enlaces = "".join(f'<a href="{URL_ATLAS if h == "__ATLAS__" else h}">{t}</a>' for h, t in NAV)
-    return (f'<header class="barra"><div class="in"><a class="marca" href="/">Avalúo <span>Santiago</span></a>'
+    return (f'<header class="barra"><div class="in"><a class="marca" href="/" aria-label="Avalia, avalúo y propiedades del Gran Santiago">Avalia <span>Gran Santiago</span></a>'
             f'<nav aria-label="Herramientas">{enlaces}</nav></div></header>')
 
 
-def cabeza(titulo: str) -> str:
-    """<head> completo con fuentes y la hoja común. `titulo` ya debe venir escapado."""
+MARCA = "Avalia"
+DESCRIPCION = ("Avalúos, contribuciones 2027, compraventas reales y catastro de las propiedades del Gran Santiago, "
+               "para dueños, corredores y abogados. Busca por rol o dirección.")
+
+
+def cabeza(titulo: str, indexar: bool = False, sufijo: bool = True) -> str:
+    """<head> completo con fuentes y la hoja común. `titulo` ya debe venir escapado.
+
+    Solo las páginas generales (portada, aperturas, privacidad) se dejan indexar: los informes por rol llevan noindex."""
+    robots = f'<meta name="description" content="{html.escape(DESCRIPCION)}">' if indexar else '<meta name="robots" content="noindex">'
+    marca = f"{titulo} · {MARCA}" if sufijo else titulo
     return (f'<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
-            f'<title>{titulo}</title><meta name="robots" content="noindex">{FUENTES}<style>{CSS}</style></head>')
+            f'<title>{marca}</title>{robots}{FUENTES}<style>{CSS}</style></head>')
 
 
-def plantilla(ancho: bool = False) -> str:
+def plantilla(ancho: bool = False, indexar: bool = False, sufijo: bool = True) -> str:
     """Plantilla para str.format con {titulo} y {cuerpo}: las llaves del CSS van duplicadas."""
-    doc = cabeza("\x00T") + f'<body>{barra()}<main{" class=\"ancho\"" if ancho else ""}>\x00C</main></body></html>'
+    doc = cabeza("\x00T", indexar, sufijo) + f'<body>{barra()}<main{" class=\"ancho\"" if ancho else ""}>\x00C</main>{pie_sitio()}</body></html>'
     return doc.replace("{", "{{").replace("}", "}}").replace("\x00T", "{titulo}").replace("\x00C", "{cuerpo}")
 
 
@@ -147,6 +162,26 @@ def enlace_documentos(rid: str) -> str:
     """Enlace a la lista de documentos a pedir de un rol completo (comuna SII-manzana-predio)."""
     cod, mz, pr = rid.split("-")
     return f"documentos?cod={int(cod)}&rol={int(mz)}-{int(pr)}"
+
+
+def contacto(herramienta: str) -> str:
+    """Bloque «¿Te ayudamos?» con WhatsApp y correo del equipo. Los datos vienen del entorno (CONTACTO_WHATSAPP,
+    CONTACTO_EMAIL), nunca del repo; sin ellos no se muestra. Los enlaces pasan por /contacto, que cuenta el clic
+    (sin datos personales) y redirige; no llevan el rol ni nada de la consulta."""
+    h = re.sub(r"[^a-z]", "", herramienta.lower())[:20] or "portada"
+    enlaces = []
+    if re.sub(r"\D", "", os.environ.get("CONTACTO_WHATSAPP", "")):
+        enlaces.append(f'<a href="/contacto?canal=whatsapp&amp;h={h}" rel="nofollow">WhatsApp</a>')
+    if "@" in os.environ.get("CONTACTO_EMAIL", ""):
+        enlaces.append(f'<a href="/contacto?canal=correo&amp;h={h}" rel="nofollow">Correo</a>')
+    if not enlaces:
+        return ""
+    titulo = "¿Dudas o quieres una demo para tu equipo?" if h == "portada" else "¿Te ayudamos con esta propiedad?"
+    return f'<aside class="contacto no-print"><strong>{titulo}</strong>{"".join(enlaces)}<span class="nota">Beta gratuita: te respondemos personalmente.</span></aside>'
+
+
+def pie_sitio() -> str:
+    return f'<footer class="sitio">{MARCA} · datos públicos del SII · <a href="/privacidad">Privacidad</a></footer>'
 
 
 def informe(cuerpo_html: str, volver: str, texto_volver: str = "← Otra propiedad", documentos: str | None = None) -> str:
@@ -158,7 +193,7 @@ def informe(cuerpo_html: str, volver: str, texto_volver: str = "← Otra propied
     i, j = cuerpo_html.index("<body>") + len("<body>"), cuerpo_html.rindex("</body>")
     doc = f' · <a href="{html.escape(documentos)}">Conseguir los documentos de esta propiedad →</a>' if documentos else ""
     return (cuerpo_html[:i] + barra() + f'<main class="informe"><p class="volver no-print"><a href="{html.escape(volver)}">{texto_volver}</a>{doc}</p>'
-            + cuerpo_html[i:j] + "</main>" + cuerpo_html[j:])
+            + cuerpo_html[i:j] + contacto(volver.split("?")[0]) + "</main>" + pie_sitio() + cuerpo_html[j:])
 
 
 def formulario(accion: str, campo_comuna: str, opciones: list[tuple[str, str]], seleccion: str | None, campo_rol: str, valor: str,

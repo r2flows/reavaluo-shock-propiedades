@@ -21,6 +21,7 @@ import os
 import secrets
 import time
 from collections import defaultdict, deque
+from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, RedirectResponse
@@ -31,6 +32,7 @@ from src.etl.common import REF, ROOT, URL_ATLAS, nombre_comuna
 from src.titulos import certificados as cert
 from src.titulos import documentos as docs
 from src.titulos import estilo
+from src.titulos import metricas
 from src.producto import expediente as exp
 from src.producto import carpeta as car
 from src.producto import diligencia as dil
@@ -42,7 +44,25 @@ USUARIO = os.environ.get("PREINFORME_USUARIO", "")
 CLAVE = os.environ.get("PREINFORME_CLAVE", "")
 CREDENCIALES = bool(USUARIO) and len(CLAVE) >= 16
 
-app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+@asynccontextmanager
+async def _ciclo_de_vida(_app):
+    """Vuelca los totales de la medición al log cada hora y al apagar (src/titulos/metricas.py)."""
+    import asyncio
+
+    async def ciclo() -> None:
+        while True:
+            await asyncio.sleep(3600)
+            metricas.volcar()
+
+    tarea = asyncio.create_task(ciclo())
+    try:
+        yield
+    finally:
+        tarea.cancel()
+        metricas.volcar()
+
+
+app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=_ciclo_de_vida)
 basic = HTTPBasic(realm="Pre-informe de titulos")
 FALLOS: dict[str, deque] = defaultdict(deque)
 VENTANA, MAX_FALLOS = 900, 10
@@ -113,6 +133,22 @@ MAX_SUBIDA_BYTES = 40 * 1024 * 1024
 MultiPartParser.max_file_size = MAX_SUBIDA_BYTES + 1
 
 
+# Dominio canónico (avalia.agentloop.lat): con DOMINIO_CANONICO definido, las visitas que llegan por la URL de Railway
+# (*.up.railway.app) se redirigen con 301 a la misma ruta en el dominio nuevo. Sin la variable no se redirige nada, para
+# no cortar el servicio mientras el DNS no esté listo. /salud y /version quedan fuera (chequeo de salud y despliegue).
+DOMINIO_CANONICO = os.environ.get("DOMINIO_CANONICO", "").strip().lower()
+SIN_REDIRECCION = {"/salud", "/version"}
+
+
+@app.middleware("http")
+async def dominio_canonico(request: Request, call_next):
+    host = request.headers.get("host", "").split(":")[0].lower()
+    if DOMINIO_CANONICO and host.endswith(".up.railway.app") and request.url.path not in SIN_REDIRECCION:
+        destino = f"https://{DOMINIO_CANONICO}{request.url.path}" + (f"?{request.url.query}" if request.url.query else "")
+        return RedirectResponse(destino, status_code=301)
+    return await call_next(request)
+
+
 @app.middleware("http")
 async def tope_subidas(request: Request, call_next):
     if request.method == "POST" and request.headers.get("content-type", "").startswith("multipart/"):
@@ -129,11 +165,45 @@ async def cabeceras(request: Request, call_next):
     r = await call_next(request)
     atlas = request.url.path.startswith("/mapa/")
     r.headers.update({
-        "Cache-Control": "public, max-age=600" if atlas else "no-store", "X-Robots-Tag": "noindex, nofollow", "X-Frame-Options": "DENY",
-        "Referrer-Policy": "no-referrer", "X-Content-Type-Options": "nosniff",
+        "Cache-Control": "public, max-age=600" if atlas else "no-store", "X-Frame-Options": "DENY",
+        # same-origin: el Referer solo viaja dentro del sitio (atribución de formularios); a terceros no se manda nada
+        "Referrer-Policy": "same-origin", "X-Content-Type-Options": "nosniff",
         "Content-Security-Policy": CSP_ATLAS if atlas else CSP,
         "Strict-Transport-Security": "max-age=31536000",
     })
+    if not indexable(request):
+        r.headers["X-Robots-Tag"] = "noindex, nofollow"
+    return r
+
+
+# Páginas generales que los buscadores pueden indexar (sin datos por rol); todo lo demás lleva noindex.
+INDEXABLES = {"/", "/mapa/", "/privacidad", "/reclamo", "/carpeta", "/documentos", "/terreno", "/titulos", "/oportunidades"}
+
+
+def indexable(request: Request) -> bool:
+    otros = [k for k in request.query_params if not k.startswith("utm_")]
+    return request.method == "GET" and request.url.path in INDEXABLES and not otros
+
+
+def _informe(cuerpo: str) -> HTMLResponse:
+    """Respuesta de un informe por rol: la medición lo cuenta como «informe» (cabecera interna, se quita al responder)."""
+    return HTMLResponse(cuerpo, headers={"X-Avalia-Informe": "1"})
+
+
+@app.middleware("http")
+async def medir(request: Request, call_next):
+    """Medición agregada (src/titulos/metricas.py): solo totales por día, herramienta y utm; sin IP, rol ni cookies."""
+    r = await call_next(request)
+    es_informe = r.headers.get("x-avalia-informe") == "1"
+    if es_informe:
+        del r.headers["x-avalia-informe"]
+    herr = metricas.herramienta(request.url.path)
+    if herr and herr != "contacto" and r.status_code == 200:
+        fuente, campana = metricas.origen(request.url.query, request.headers.get("referer"), request.headers.get("host", ""))
+        if es_informe:
+            metricas.registrar("informe", herr, fuente, campana)
+        elif request.method == "GET":
+            metricas.registrar("visita", herr, fuente, campana)
     return r
 
 
@@ -146,7 +216,8 @@ def comunas() -> list[str]:
 def _apertura(eyebrow: str, titulo: str, bajada: str, form: str, error: str = "", extra: str = "") -> str:
     """Página de apertura de una herramienta: encabezado, error (si hay) y el formulario con solo los campos obligatorios."""
     err = f'<p class="err" role="alert">{html.escape(error)}</p>' if error else ""
-    return PAGINA.format(titulo=html.escape(titulo), cuerpo=f'<p class="eyebrow">{eyebrow}</p><h1>{titulo}</h1><p class="lede">{bajada}</p>{err}{form}{extra}')
+    plantilla = PAGINA_PRIVADA if (error or extra) else PAGINA  # con resultados o errores: noindex
+    return plantilla.format(titulo=html.escape(titulo), cuerpo=f'<p class="eyebrow">{eyebrow}</p><h1>{titulo}</h1><p class="lede">{bajada}</p>{err}{form}{extra}')
 
 
 def _form_por_nombre(accion: str, boton: str, comuna: str | None = None, rol: str = "") -> str:
@@ -175,7 +246,65 @@ def version() -> str:
 
 @app.get("/", response_class=HTMLResponse, dependencies=[Depends(limitar)])
 def portada() -> HTMLResponse:
-    return HTMLResponse(PAGINA.format(titulo="Avalúo y propiedades · Gran Santiago", cuerpo=PORTADA))
+    return HTMLResponse(PAGINA_INDEXABLE.format(titulo="Avalia · Avalúo y propiedades del Gran Santiago", cuerpo=PORTADA + estilo.contacto("portada")))
+
+
+@app.get("/contacto", dependencies=[Depends(limitar)])
+def contacto(canal: str = "", h: str = "portada") -> RedirectResponse:
+    """Cuenta el clic de contacto (agregado) y redirige a WhatsApp o al correo del equipo, que vienen del entorno."""
+    import re
+    from urllib.parse import quote
+
+    herr = re.sub(r"[^a-z]", "", h.lower())[:20] or "portada"
+    numero = re.sub(r"\D", "", os.environ.get("CONTACTO_WHATSAPP", ""))
+    correo = os.environ.get("CONTACTO_EMAIL", "").strip()
+    texto = f"Hola, vengo de Avalia ({herr}) y quiero ayuda con una propiedad."
+    if canal == "whatsapp" and numero:
+        destino = f"https://wa.me/{numero}?text={quote(texto)}"
+    elif canal == "correo" and "@" in correo:
+        destino = f"mailto:{correo}?subject={quote('Avalia: consulta (' + herr + ')')}"
+    else:
+        raise HTTPException(404, "Contacto no disponible")
+    metricas.registrar("contacto", herr, *metricas.origen("", None, ""))
+    return RedirectResponse(destino, status_code=303)
+
+
+@app.get("/privacidad", response_class=HTMLResponse)
+def privacidad() -> HTMLResponse:
+    correo = os.environ.get("CONTACTO_EMAIL", "").strip()
+    escribir = f'escríbenos a <a href="mailto:{html.escape(correo)}">{html.escape(correo)}</a>' if "@" in correo else "escríbenos por los canales de contacto del sitio"
+    cuerpo = f"""<p class="eyebrow">Aviso de privacidad</p><h1>Cómo tratamos tus datos</h1>
+<p class="lede">Avalia es un proyecto en etapa beta, aún sin sociedad constituida. Usa datos públicos del SII para
+mostrar información de propiedades del Gran Santiago.</p>
+<h2>Lo que consultas</h2>
+<p>Cuando buscas un rol o una dirección, calculamos el informe en el momento con datos públicos (catastro y avalúos del SII
+y compraventas informadas en el Formulario 2890). No guardamos qué propiedad consultaste ni quién eres.</p>
+<h2>Documentos que subes</h2>
+<p>Los certificados del Conservador, de la Tesorería o de la Dirección de Obras que subes se leen en memoria para esa consulta,
+se muestran solo en tu pantalla y se descartan. No se guardan en archivos ni bases de datos, no se registran y no se comparten.</p>
+<h2>Lo que medimos</h2>
+<p>Contamos totales por día: visitas e informes por herramienta, clics en el botón de contacto y el origen de la visita
+cuando el enlace lo indica (por ejemplo «utm_source=instagram»). No usamos cookies ni guardamos tu IP en esa medición.</p>
+<h2>Lo que queda en otros servicios</h2>
+<ul><li>Para evitar abusos, el servidor mantiene en memoria, durante 10 minutos, cuántas consultas hace cada dirección IP.</li>
+<li>El proveedor de hosting (Railway) registra datos técnicos de las conexiones, como la IP y la dirección de la página pedida.</li>
+<li>Las tipografías se cargan desde Google Fonts, que recibe la IP del navegador.</li>
+<li>Si nos escribes por WhatsApp o correo, tus mensajes quedan en esos servicios y los usamos solo para responderte.</li></ul>
+<h2>Tus derechos</h2>
+<p>Para preguntar qué datos tenemos de ti, corregirlos o pedir que los eliminemos, {escribir}.</p>
+<p class="pie">Las cifras del sitio son referenciales: no reemplazan una tasación, un estudio de títulos ni una asesoría tributaria.</p>"""
+    return HTMLResponse(PAGINA.format(titulo="Privacidad", cuerpo=cuerpo))
+
+
+@app.get("/estadisticas", response_class=HTMLResponse, dependencies=[Depends(autenticar)])
+def estadisticas() -> HTMLResponse:
+    """Totales desde el arranque del proceso (protegido con clave). El histórico está en los logs: src/comercial/reporte.py."""
+    filas = metricas.totales()
+    tabla = "".join(f"<tr><td>{f['dia']}</td><td>{f['evento']}</td><td>{f['herramienta']}</td><td>{html.escape(f['utm_source'])}</td>"
+                    f"<td>{html.escape(f['utm_campaign'])}</td><td class=n>{f['n']}</td></tr>" for f in filas) or "<tr><td colspan=6>Sin datos aún.</td></tr>"
+    cuerpo = (f"<h1>Estadísticas</h1><p class='nota'>Totales desde el último arranque del servicio. Sin datos personales.</p>"
+              f"<table><thead><tr><th>Día</th><th>Evento</th><th>Herramienta</th><th>utm_source</th><th>utm_campaign</th><th class=n>N</th></tr></thead><tbody>{tabla}</tbody></table>")
+    return HTMLResponse(PAGINA_PRIVADA.format(titulo="Estadísticas", cuerpo=cuerpo))
 
 
 # Atlas del avalúo (antes un sitio aparte con Caddy): index.html y sus tres JSON, armados por src.presentacion.construir_pagina.
@@ -242,7 +371,7 @@ async def informe(request: Request, rol: str = Form(...), comuna: str = Form(...
         del datos
         extra = cert.seccion_html(lecturas, cert.cruzar(lecturas, d["rol_id"], d["transf"]))
         del lecturas
-    return HTMLResponse(estilo.informe(pi.informe(d, extra), "titulos", documentos=estilo.enlace_documentos(d["rol_id"])))
+    return _informe(estilo.informe(pi.informe(d, extra), "titulos", documentos=estilo.enlace_documentos(d["rol_id"])))
 
 
 def _por_direccion(rol: str, comuna: str, accion: str, titulo: str, con_archivos: bool, volver) -> tuple[list[str] | None, HTMLResponse | None]:
@@ -272,7 +401,7 @@ def _por_direccion(rol: str, comuna: str, accion: str, titulo: str, con_archivos
               "<p class='nota'>Una misma dirección puede tener varios roles: el departamento, sus bodegas y estacionamientos, o varios lotes. Elija el que corresponde.</p>"
               f"{aviso}<table><thead><tr><th>Dirección</th><th>Rol</th><th>Destino</th><th></th></tr></thead><tbody>{filas}</tbody></table>"
               f"<p><a href='{'titulos' if accion == 'informe' else accion}'>← Nueva búsqueda</a></p>")
-    return None, HTMLResponse(PAGINA.format(titulo=titulo, cuerpo=cuerpo))
+    return None, HTMLResponse(PAGINA_PRIVADA.format(titulo=titulo, cuerpo=cuerpo))
 
 
 @app.get("/reclamo", response_class=HTMLResponse, dependencies=[Depends(limitar)])
@@ -299,11 +428,13 @@ def reclamo(rol: str = Form(...), comuna: str = Form(...), rid: str = Form("")) 
     d = exp.leer(cands)
     if d is None:
         return HTMLResponse(reclamo_inicio(f"El rol {rol} de {comuna} no está en el catastro 2021–2026 del Gran Santiago."), status_code=404)
-    return HTMLResponse(estilo.informe(exp.informe(d), "reclamo", documentos=estilo.enlace_documentos(d["rol_id"])))
+    return _informe(estilo.informe(exp.informe(d), "reclamo", documentos=estilo.enlace_documentos(d["rol_id"])))
 
 
-PAGINA = estilo.plantilla()
+PAGINA = estilo.plantilla(indexar=True)  # portada y aperturas: sin datos por rol
 PAGINA_ANCHA = estilo.plantilla(ancho=True)
+PAGINA_INDEXABLE = estilo.plantilla(indexar=True, sufijo=False)  # portada: la marca va primero en el título
+PAGINA_PRIVADA = estilo.plantilla()  # resultados y fichas por rol: noindex
 
 
 def _tarjeta(href: str, icono: str, quien: str, titulo: str, texto: str, clase: str = "") -> str:
@@ -331,7 +462,7 @@ PORTADA = ('<p class="eyebrow">Gran Santiago · datos públicos del SII</p>'
            + _tarjeta("titulos", "titulos", "Abogados", "Pre-informe de títulos",
                       "Transferencias informadas al SII y alertas para el estudio de títulos.")
            + '</div><p class="pie">Fuentes: catastro y avalúos del SII, compraventas declaradas al SII (formulario 2890) y UF del SII. '
-           'Las consultas no se registran y no se guardan datos personales. Las cifras son referenciales: no reemplazan una tasación, '
+           'No registramos qué propiedad consultas ni quién eres: solo contamos visitas por herramienta. Las cifras son referenciales: no reemplazan una tasación, '
            'un estudio de títulos ni una asesoría tributaria.</p>')
 
 
@@ -385,7 +516,7 @@ def terreno(cod: int = Form(...), q: str = Form(...)) -> HTMLResponse:
                  f'<input type="hidden" name="rol" value="{int(m)}-{int(p)}"><button>Carpeta para corredores (PDF)</button></form> ')
         extra = "<h2>Más sobre este rol</h2>" + boton + extra
         volver = "<p class='volver'><a href='terreno'>← Otra propiedad</a></p>"
-        return HTMLResponse(PAGINA.format(titulo=f"Terreno · rol {d['rol_id']}", cuerpo=volver + ter.html_ficha(d, nombres[cod]) + dil.html_seccion(dil.evaluar(dil.cargar(d))) + extra))
+        return _informe(PAGINA_PRIVADA.format(titulo=f"Terreno · rol {d['rol_id']}", cuerpo=volver + ter.html_ficha(d, nombres[cod]) + dil.html_seccion(dil.evaluar(dil.cargar(d))) + extra + estilo.contacto("terreno")))
     res = ter.buscar(cod, q)
     if not res.height:
         return HTMLResponse((_form_terreno(f"Sin resultados para «{q}» en {nombres[cod]}. Pruebe con menos palabras o solo el nombre de la calle y el número.", cod, q)), status_code=404)
@@ -451,7 +582,7 @@ async def carpeta(request: Request, cod: int = Form(...), rol: str = Form(...), 
     del lecturas, rut
     if cuerpo is None:
         return HTMLResponse((_form_carpeta(f"El rol {rol} no está en los datos de {nombres[cod]}.", cod, rol, corredora)), status_code=404)
-    return HTMLResponse(estilo.informe(cuerpo, "carpeta", documentos=estilo.enlace_documentos(f"{cod}-{int(m)}-{int(p)}")))
+    return _informe(estilo.informe(cuerpo, "carpeta", documentos=estilo.enlace_documentos(f"{cod}-{int(m)}-{int(p)}")))
 
 
 TXT_DOCUMENTOS = ("Para corredores y abogados", "Documentos de la propiedad",
@@ -501,7 +632,7 @@ def documentos(cod: int | None = None, rol: str = "") -> HTMLResponse:
     ctx = docs.contexto(rid, nombres[cod])
     if ctx is None:
         return HTMLResponse(_form_documentos(f"El rol {rol} no está en los datos de {nombres[cod]}.", cod, rol), status_code=404)
-    return HTMLResponse(estilo.informe(docs.html_lista(ctx), "documentos"))
+    return _informe(estilo.informe(docs.html_lista(ctx), "documentos"))
 
 
 @app.post("/documentos", response_class=HTMLResponse, dependencies=[Depends(limitar)])
@@ -522,7 +653,7 @@ async def documentos_cruce(request: Request, cod: int = Form(...), rol: str = Fo
         return HTMLResponse(_form_documentos(f"El rol {rol} no está en los datos.", cod, rol), status_code=404)
     cuerpo = docs.html_expediente(ctx, lecturas)
     del lecturas
-    return HTMLResponse(estilo.informe(cuerpo, estilo.enlace_documentos(rid), "← Volver a la lista de documentos"))
+    return _informe(estilo.informe(cuerpo, estilo.enlace_documentos(rid), "← Volver a la lista de documentos"))
 
 
 @app.get("/oportunidades", response_class=HTMLResponse, dependencies=[Depends(limitar)])
