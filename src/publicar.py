@@ -38,8 +38,11 @@ DATOS = ROOT / "privado" / "servicio" / "datos"
 URL_PRODUCCION = os.environ.get("URL_PRODUCCION", "https://avalia.agentloop.lat")
 URL_RAILWAY = "https://preinforme-titulos-production.up.railway.app"  # URL vieja: redirige con 301 si DOMINIO_CANONICO está definido
 SERVICIO_RAILWAY = "preinforme-titulos"
-# Railway rechazó una subida de 259 MB (28-11-2026) y aceptó 184 MB: se avisa sobre este umbral.
-LIMITE_MB = 400  # Fase 10: con las regiones el paquete pesa ~335 MB (antes ~195 MB)
+# Railway rechazó subidas de 259 MB (28-11-2026) y 323 MB (07-12-2026) y aceptó 184 MB: se avisa sobre este umbral.
+# Desde la Fase 10 los datos (~280 MB) no van en la subida sino en el volumen (ver subir_datos); la carpeta pesa ~5 MB.
+LIMITE_MB = 150
+VOLUMEN_RAILWAY = "preinforme-titulos-volume"  # montado en /datos (src.titulos.construir_servicio.VOLUMEN)
+DIR_RAILWAY = ROOT / "privado" / "servicio"  # carpeta enlazada con `railway link` al servicio (los comandos de volumen la necesitan)
 
 S, M, W = ROOT / "data" / "staging", ROOT / "data" / "marts", ROOT / "web" / "data"
 # Archivo publicado → módulos que lo escriben (src/titulos/empaquetar.py y web/data del atlas).
@@ -140,7 +143,7 @@ def muestra(cod: int = 15105, comuna: str = "Ñuñoa") -> dict:
     """Un rol habitacional de la comuna, tomado del paquete construido (no se guarda en el repo)."""
     import polars as pl
 
-    r = (pl.scan_parquet(BUILD / "datos" / "staging" / "catastro" / "roles_2026_2.parquet")
+    r = (pl.scan_parquet(DATOS / "staging" / "catastro" / "roles_2026_2.parquet")
          .filter((pl.col("cod_comuna") == cod) & (pl.col("destino") == "H") & (pl.col("avaluo_total") > 0) & pl.col("direccion").is_not_null())
          .select("rol_id").sort("rol_id").head(1).collect())
     if not r.height:
@@ -221,7 +224,7 @@ def prueba_local() -> str:
     version = (BUILD / "VERSION").read_text().strip()
     port = puerto_libre()
     env = {k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", "URL_ATLAS", "URL_SERVICIO")}
-    env.update(PORT=str(port), PREINFORME_DATOS=str(BUILD / "datos"), POLARS_MAX_THREADS="4")
+    env.update(PORT=str(port), PREINFORME_DATOS=str(DATOS), POLARS_MAX_THREADS="4")
     for k in ("PREINFORME_USUARIO", "PREINFORME_CLAVE"):  # se prueba que el servicio arranca sin credenciales
         env.pop(k, None)
     proc = subprocess.Popen([str(PY), "-m", "src.titulos.app"], cwd=BUILD, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
@@ -268,10 +271,56 @@ def revisar_redireccion(base: str) -> None:
         print(f"  aviso: {URL_RAILWAY} responde {c} sin redirigir (definir DOMINIO_CANONICO en Railway)", flush=True)
 
 
+def railway_volumen(*args: str, check: bool = True) -> str:
+    r = subprocess.run(["railway", "volume", "files", "-v", VOLUMEN_RAILWAY, *args], cwd=DIR_RAILWAY, capture_output=True, text=True)
+    if check and r.returncode:
+        falla(f"railway volume files {args[0]}: {(r.stderr or r.stdout).strip()[-500:]}")
+    return r.stdout
+
+
+def carpetas_volumen() -> list[str]:
+    return [x.strip().rstrip("/") for x in railway_volumen("list", "/").split() if x.strip().endswith("/") and x.strip() != "lost+found/"]
+
+
+def subir_datos() -> str:
+    """Sube el paquete de datos a /datos/{huella}/ del volumen si no está. Se sube a una carpeta temporal y se renombra al
+    final, así la carpeta {huella} nunca queda a medias. La imagen nueva lee esa carpeta; la que corre sigue con la suya."""
+    huella = (BUILD / "DATOS").read_text().strip()
+    if huella in carpetas_volumen():
+        print(f"  datos {huella}: ya están en el volumen", flush=True)
+        return huella
+    tmp = f"{huella}.subiendo"
+    mb = sum(p.stat().st_size for p in DATOS.rglob("*") if p.is_file()) / 1e6
+    print(f"  subiendo datos {huella} ({mb:.0f} MB) al volumen {VOLUMEN_RAILWAY}…", flush=True)
+    railway_volumen("upload", "--overwrite", str(DATOS), f"/{tmp}")
+    railway_volumen("rename", f"/{tmp}", f"/{huella}")
+    return huella
+
+
+def limpiar_volumen(actual: str, anterior: str | None) -> None:
+    """Lista los datos viejos del volumen (se conservan los en uso y los de la versión anterior, para volver atrás).
+    La CLI de Railway no deja borrar a un agente: el comando lo corre una persona."""
+    viejos = [c for c in carpetas_volumen() if c not in (actual, anterior)]
+    for c in viejos:
+        print(f"  volumen: datos viejos {c}; para liberar espacio: cd {DIR_RAILWAY.relative_to(ROOT)} && "
+              f"railway volume files -v {VOLUMEN_RAILWAY} delete /{c}", flush=True)
+
+
+def datos_en_produccion(base: str) -> str | None:
+    try:
+        c, txt, _ = pedir(base + "/version", timeout=10)
+    except OSError:
+        return None
+    partes = txt.split()
+    return partes[2] if c == 200 and len(partes) > 2 else None
+
+
 def desplegar(version: str) -> None:
     proyecto = os.environ.get("RAILWAY_PROYECTO")
     if not proyecto:
         falla("falta RAILWAY_PROYECTO (id del proyecto de Railway) en el entorno")
+    anterior = datos_en_produccion(url_produccion())
+    huella = subir_datos()
     r = subprocess.run(["railway", "up", "--ci", "--service", SERVICIO_RAILWAY, "--project", proyecto, "--environment", "production"], cwd=BUILD)
     if r.returncode:
         falla("railway up terminó con error")
@@ -290,6 +339,7 @@ def desplegar(version: str) -> None:
     revisar_redireccion(base)
     if fallas:
         falla(f"producción: {len(fallas)} falla(s). Revisar o volver a la versión anterior desde Railway.")
+    limpiar_volumen(huella, anterior)
 
 
 def main(argv: list[str] | None = None) -> None:

@@ -42,6 +42,7 @@ if os.environ.get("PREINFORME_DATOS"):
 
 SALIDA = ROOT / "privado" / "preinformes"
 SEMESTRES = ("2021_2", "2022_1", "2026_2")
+MARCA_DIRECCION = "direccion_historica_dedup"  # la escribe src.titulos.empaquetar
 DESTINOS = {"H": "Habitacional", "C": "Comercio", "O": "Oficina", "L": "Bodega y estacionamiento", "Z": "Estacionamiento", "I": "Industria", "E": "Educación", "S": "Salud", "W": "Sitio eriazo", "A": "Agrícola", "G": "Hotel/motel", "D": "Deporte", "Q": "Culto", "P": "Administración pública", "T": "Transporte", "V": "Otros", "M": "Minería", "F": "Forestal", "B": "Agroindustrial"}
 ESC = {"S0": "Leve", "S2": "Moderado", "S1": "Fuerte"}
 UBICACION = {"U": "Urbano (código U)", "R": "Rural (código R)", "E": "Probable extensión urbana (código E, por confirmar)"}
@@ -86,6 +87,11 @@ def leer(rid_cands: list[str]) -> dict | None:
         x = pl.scan_parquet(STAGING / "catastro" / f"roles_{s}.parquet").filter(pl.col("rol_id") == rid).collect()
         if x.height:
             cat[s] = x.row(0, named=True)
+    # Paquete del servicio: la dirección histórica viene nula si es igual a la de 2026-2S y "" si faltaba (empaquetar.dedup_direccion)
+    d26 = cat.get("2026_2", {}).get("direccion")
+    for s, r in cat.items() if (STAGING / "catastro" / MARCA_DIRECCION).exists() else ():
+        if s != "2026_2" and "direccion" in r:
+            r["direccion"] = d26 if r["direccion"] is None else (r["direccion"] or None)
     d = {"rol_id": rid, "cat": cat}
     d["comp"] = pl.scan_parquet(STAGING / "avaluo_componentes_2026_2.parquet").filter(pl.col("rol_id") == rid).collect()
     d["contrib"] = pl.scan_parquet(STAGING / "contribucion_2026_2.parquet").filter(pl.col("rol_id") == rid).collect()

@@ -77,6 +77,17 @@ def compactar_reavaluo(df: pl.DataFrame) -> pl.DataFrame:
     )
 
 
+def dedup_direccion(df: pl.DataFrame) -> pl.DataFrame:
+    """Semestres históricos: la dirección queda nula si es igual a la de 2026-2S (~98% de los roles) y "" si de verdad
+    faltaba; el lector (src.titulos.preinforme.leer) la completa. Ahorra ~13 MB por semestre en el paquete."""
+    cur = pl.scan_parquet(STAGING / "catastro" / "roles_2026_2.parquet").select("rol_id", pl.col("direccion").alias("_d26")).collect()
+    x = df.join(cur, on="rol_id", how="left", maintain_order="left")
+    return x.with_columns(
+        pl.when(pl.col("direccion").is_null() & pl.col("_d26").is_not_null()).then(pl.lit(""))
+        .when(pl.col("direccion") == pl.col("_d26")).then(None)
+        .otherwise(pl.col("direccion")).alias("direccion")).drop("_d26")
+
+
 def main() -> None:
     if DEST.exists():
         shutil.rmtree(DEST)
@@ -85,7 +96,10 @@ def main() -> None:
         lf = pl.scan_parquet(src)
         if cols:
             lf = lf.select(cols)
-        if (rel.startswith("staging/catastro/agricola_") and rel.endswith("2022_1.parquet")) or rel in ("staging/f2890.parquet", "staging/fct_transferencia.parquet"):
+        if rel.startswith("staging/catastro/agricola_") and rel.endswith("2022_1.parquet"):
+            # Resto de la Región Metropolitana (códigos SII 13–16 mil); las regiones usan la serie agrícola vigente
+            lf = lf.filter((pl.col("cod_comuna") // 1000).is_between(13, 16))
+        elif rel in ("staging/f2890.parquet", "staging/fct_transferencia.parquet"):
             # Región Metropolitana completa (códigos SII 13–16 mil) + regiones de la Fase 10
             lf = lf.filter((pl.col("cod_comuna") // 1000).is_between(13, 16) | pl.col("cod_comuna").is_in(AMBITO))
         elif rel.startswith("staging/catastro/agricola_"):
@@ -98,6 +112,13 @@ def main() -> None:
         df = df.with_columns([pl.col(c).round(0).cast(pl.Int64) for c, t in df.schema.items() if t == pl.Float64 and c.startswith(("avaluo_27", "contrib_27", "neta_27", "contrib_teo", "contrib_neta_teo"))])
         if rel == "marts/reavaluo2027_roles.parquet":
             df = compactar_reavaluo(df)
+        if rel in ("staging/catastro/roles_2021_2.parquet", "staging/catastro/roles_2022_1.parquet"):
+            df = dedup_direccion(df)
+            (DEST / "staging" / "catastro").mkdir(parents=True, exist_ok=True)
+            (DEST / "staging" / "catastro" / "direccion_historica_dedup").write_text("1\n")
+        # Decimales que el servicio no muestra (UF al centavo, razones a 4 decimales): los flotantes comprimen ~35% mejor
+        df = df.with_columns([pl.col(c).round(2) for c in ("monto_uf_norm", "monto_uf", "uf_m2") if c in df.columns]
+                             + [pl.col(c).round(4) for c in ("ratio_ia", "residuo_prop") if c in df.columns])
         if rel == "staging/fct_transferencia.parquet":
             # Solo las transferencias con algo que informar (venta en bloque u obra nueva); el resto da lo mismo que no estar
             df = df.filter((pl.col("n_roles_grupo") > 1) | pl.col("primera_venta_obra_nueva")).unique(["rol_id", "fecha_escritura"], keep="first", maintain_order=True)
