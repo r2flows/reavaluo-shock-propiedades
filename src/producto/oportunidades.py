@@ -26,7 +26,7 @@ from sklearn.metrics import average_precision_score, brier_score_loss, roc_auc_s
 from sklearn.model_selection import GroupKFold
 from sklearn.preprocessing import StandardScaler
 
-from src.etl.common import MARTS, REPORTES, STAGING, Reporte
+from src.etl.common import MARTS, NOMBRE_ZONA, REPORTES, STAGING, ZONAS, Reporte
 
 MIN_CASAS = 5
 UMBRAL_REGLA = 0.5
@@ -46,6 +46,14 @@ ETIQUETAS = {  # (frase si el valor es alto, frase si es bajo): la razón sigue 
     "share_bajo_manzana": ("muchas casas de la manzana con poco construido", "pocas casas de la manzana con poco construido"),
     "share_copro_manzana": ("la manzana ya se está densificando (edificios o condominios)", "manzana sin edificios ni condominios"),
 }
+
+
+# Fase 10: cada zona se estima y valida por separado (las regiones no mueven el modelo del Gran Santiago).
+FILTRO: list[int] | None = None
+
+
+def _f(df: pl.DataFrame) -> pl.DataFrame:
+    return df if FILTRO is None else df.filter(pl.col("cod_comuna").is_in(FILTRO))
 
 
 def tendencia_comuna(anio_fin: int) -> pl.DataFrame:
@@ -191,11 +199,12 @@ def nivel(p: pl.Expr, base: float) -> pl.Expr:
     return e.otherwise(None)
 
 
-def main() -> None:
-    rep = Reporte("oportunidades")
+def una_zona(rep: Reporte) -> tuple[pl.DataFrame, pl.DataFrame]:
     cols = ["rol_id", "cod_comuna", "manzana", "destino", "copropiedad", "sup_terreno_m2", "sup_construida_total", "anio_construccion_max", "clase_calidad_principal"]
-    c22 = pl.read_parquet(STAGING / "avaluo_componentes_2022_1.parquet", columns=cols)
-    c26 = pl.read_parquet(STAGING / "avaluo_componentes_2026_2.parquet", columns=cols)
+    c22 = _f(pl.read_parquet(STAGING / "avaluo_componentes_2022_1.parquet", columns=cols))
+    c26 = _f(pl.read_parquet(STAGING / "avaluo_componentes_2026_2.parquet", columns=cols))
+    if c26.is_empty() or c22.is_empty():
+        return pl.DataFrame(), pl.DataFrame()
     ent = resultados(variables(c22, 2022, tendencia_comuna(2021)), c26)
     val = {y: validar(ent, y) for y in ("y_cambio", "y_baja", "y_amplia")}
     v = val["y_cambio"]
@@ -206,7 +215,7 @@ def main() -> None:
     rep.notas["calibracion_ok"] = calibrado
 
     pred = variables(c26, 2026, tendencia_comuna(2025))
-    rep.entrada = c26.height
+    rep.entrada += c26.height
     rep.descartar("fuera_del_universo (no casa sin copropiedad o manzana < 5 casas)", c26.height - pred.height)
     bases = {y: float(ent[y].mean()) for y in val}
     if acepta:
@@ -233,12 +242,12 @@ def main() -> None:
     op = op.join(ens, on=["cod_comuna", "manzana"], how="left").with_columns(pl.col("lotes_ab").fill_null(0).alias("lotes_ab_manzana"), (pl.col("lotes_ab").fill_null(0) >= 2).alias("ensamble")).drop("lotes_ab")
     rep.descartar("probabilidad_bajo_nivel_C", pred.height - op.height)
 
-    mz = pl.read_parquet(STAGING / "map_barrio.parquet", columns=["cod_comuna", "manzana", "microbarrio_id", "barrio_id"])
+    mz = _f(pl.read_parquet(STAGING / "map_barrio.parquet", columns=["cod_comuna", "manzana", "microbarrio_id", "barrio_id"]))
     cols_salida = ["rol_id", "cod_comuna", "manzana", "microbarrio_id", "tipo", "nivel", "p_cambio", "p_baja", "p_amplia", "razones",
                    "ensamble", "lotes_ab_manzana", "sup_terreno_m2", "sup_construida_total", "coef", "coef_manzana", "ahorro_anual"]
     salida = op.join(mz, on=["cod_comuna", "manzana"], how="left").with_columns(pl.lit(None, dtype=pl.Float64).alias("ahorro_anual")).select(cols_salida)
     # §4: ahorro de contribuciones = señales fuertes del auditor (ya validadas), nivel por ahorro anual
-    au = pl.read_parquet(MARTS / "auditoria_roles_2026_2.parquet").filter(
+    au = _f(pl.read_parquet(MARTS / "auditoria_roles_2026_2.parquet")).filter(
         (pl.col("nivel") == "fuerte") & pl.col("senal").is_in(["terreno_sobre_manzana", "avaluo_m2_sobre_edificio"]) & (pl.col("ahorro_anual") > 0)
     ).group_by("rol_id", "cod_comuna").agg(pl.col("ahorro_anual").max())
     au = au.with_columns(pl.col("rol_id").str.split("-").list.get(1).cast(pl.Int32).alias("manzana")).join(mz, on=["cod_comuna", "manzana"], how="left")
@@ -252,10 +261,46 @@ def main() -> None:
             ahorro = ahorro.with_columns(pl.lit(None, dtype=t).alias(c))
     salida = pl.concat([salida, ahorro.select([pl.col(c).cast(t) for c, t in salida.schema.items()])])
     rep.notas["ahorro_por_nivel"] = dict(salida.filter(pl.col("tipo") == "ahorro").group_by("nivel").len().sort("nivel").iter_rows())
+    univ = pred.join(mz, on=["cod_comuna", "manzana"], how="left")
+    rep.notas["universo_2026"] = pred.height
+    rep.notas["tasas_base_2022_2026"] = {k: round(v, 4) for k, v in bases.items()}
+    rep.notas["por_nivel"] = dict(salida.filter(pl.col("tipo") != "ahorro").group_by("nivel").len().sort("nivel").iter_rows())
+    rep.notas["por_tipo"] = dict(salida.group_by("tipo").len().iter_rows())
+    rep.notas["manzanas_con_ensamble"] = int(salida.filter(pl.col("ensamble")).select(pl.struct("cod_comuna", "manzana").n_unique()).item())
+    if acepta:
+        sc, m = ajustar(ent, "y_cambio")
+        rep.notas["coeficientes_estandarizados_cambio"] = {k: round(float(c), 3) for k, c in zip(VARS, m.coef_[0])}
+    rep.notas["salida_incluye_ahorro_de_contribuciones"] = int((salida["tipo"] == "ahorro").sum())
+    rep.descartes_zona = op.height  # filas de oportunidades (sin ahorro) de la zona
+    return salida, univ
+
+
+def main() -> None:
+    global FILTRO
+    rep = Reporte("oportunidades")
+    salidas, univs, regiones, n_op = [], [], {}, 0
+    for zona, comunas in ZONAS.items():
+        FILTRO = list(comunas)
+        rz = Reporte(f"oportunidades_{zona}")
+        rz.entrada, rz.descartes = 0, rep.descartes  # descartes acumulados en el reporte general
+        salida, univ = una_zona(rz)
+        if univ.is_empty():
+            continue
+        n_op += rz.descartes_zona
+        salidas.append(salida)
+        univs.append(univ)
+        rep.entrada += rz.entrada
+        if zona == "gran_santiago":
+            rep.notas.update(rz.notas)
+        else:
+            regiones[zona] = rz.notas
+        print(f"[oportunidades] {NOMBRE_ZONA[zona]}: {univ.height:,} casas en el universo")
+    FILTRO = None
+    rep.notas["regiones"] = regiones
+    salida, univ = pl.concat(salidas, how="diagonal_relaxed"), pl.concat(univs, how="diagonal_relaxed")
     salida.write_parquet(MARTS / "oportunidades_2026_2.parquet", compression="zstd")
 
     # Agregados publicables (sin roles)
-    univ = pred.join(mz, on=["cod_comuna", "manzana"], how="left")
     def agregar(clave: str) -> pl.DataFrame:
         b = univ.group_by(clave).agg(pl.len().alias("casas_universo"))
         a = salida.group_by(clave).agg(
@@ -271,18 +316,8 @@ def main() -> None:
             (pl.col("desarrollo_ab") / pl.col("casas_universo") * 1000).round(1).alias("ab_por_mil_casas"))
     agregar("cod_comuna").write_parquet(MARTS / "oportunidades_comuna.parquet")
     agregar("microbarrio_id").filter(pl.col("microbarrio_id").is_not_null()).write_parquet(MARTS / "oportunidades_microbarrio.parquet")
-
-    rep.notas["universo_2026"] = pred.height
-    rep.notas["tasas_base_2022_2026"] = {k: round(v, 4) for k, v in bases.items()}
-    rep.notas["por_nivel"] = dict(salida.filter(pl.col("tipo") != "ahorro").group_by("nivel").len().sort("nivel").iter_rows())
-    rep.notas["por_tipo"] = dict(salida.group_by("tipo").len().iter_rows())
-    rep.notas["manzanas_con_ensamble"] = int(salida.filter(pl.col("ensamble")).select(pl.struct("cod_comuna", "manzana").n_unique()).item())
-    if acepta:
-        sc, m = ajustar(ent, "y_cambio")
-        rep.notas["coeficientes_estandarizados_cambio"] = {k: round(float(c), 3) for k, c in zip(VARS, m.coef_[0])}
     (REPORTES / "oportunidades.json").write_text(json.dumps(rep.notas, indent=2, ensure_ascii=False, default=str))
-    rep.notas["salida_incluye_ahorro_de_contribuciones"] = int((salida["tipo"] == "ahorro").sum())
-    rep.cerrar(op.height)  # entrada = universo de casas; el ahorro viene del auditor y se reporta aparte
+    rep.cerrar(n_op)  # entrada = universo de casas; el ahorro viene del auditor y se reporta aparte
 
 
 if __name__ == "__main__":

@@ -166,3 +166,12 @@ A pedido del usuario, el servicio quedó **sin clave** en todas sus rutas: pre-i
 **Pendiente:**
 - verificar los CBR de Puente Alto, San Bernardo y Pedro Aguirre Cerda, y el resto de La Florida;
 - verificar, para cada una de las 34 Direcciones de Obras, el canal, el costo y el plazo del Certificado de Informaciones Previas y de la recepción final.
+
+## 8. Regiones centro-sur (Fase 10, 07-12-2026)
+Desde la Fase 10, el servicio también cubre O'Higgins, Maule, Ñuble y Biobío: 117 comunas, con códigos SII 6101–6306, 7101–7403, 8101–8121 y 8201–8414.
+- **Conservador por comuna:** `src/etl/ref/cbr_por_comuna.csv`, con estado `segun_ley`.
+  - Cada comuna se asigna al Conservador del territorio de su juzgado de letras, según el Código Orgánico de Tribunales: arts. 33 (O'Higgins), 34 (Maule), 35 (Biobío) y 39 quáter (Ñuble), más el art. 447. Texto vigente consultado en leychile.cl el 07-12-2026.
+  - Ejemplos: Tucapel (Biobío) depende del juzgado de Yungay (Ñuble); Marchigüe, del de Peralillo; Hualpén, del de Talcahuano.
+  - En pantalla se muestra como «CBR de X (probable)» hasta confirmarlo en el cuadro de comunas que publica cada Conservador.
+- **Trámites:** los costos y plazos verificados son solo los del CBR de Santiago. En las regiones se muestran las filas generales («según el Conservador»), y el SERVIU que se indica es el regional.
+- **Códigos:** el SII mantiene Ñuble dentro de la región 8. El CUT de Ñuble (16xxx) coincide en número con los códigos SII de la RM sur, así que el CUT se usa solo a través de `comunas_cut.csv`. Hay tests que lo verifican (`tests/test_zonas.py`).

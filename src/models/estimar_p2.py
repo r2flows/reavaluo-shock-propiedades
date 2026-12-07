@@ -26,7 +26,7 @@ import warnings
 import numpy as np
 import polars as pl
 
-from src.etl.common import MARTS, REPORTES, STAGING
+from src.etl.common import GRAN_SANTIAGO, MARTS, REPORTES, STAGING
 
 warnings.filterwarnings("ignore")
 
@@ -132,7 +132,7 @@ def h22(v: pl.DataFrame) -> dict:
 
 
 def main() -> None:
-    v = ventas_base()
+    v = ventas_base().filter(pl.col("cod_comuna").is_in(GRAN_SANTIAGO))  # Fase 10: las regiones van en R2 (src.models.r2)
     res = {"H2_1": h21(v), "H2_2": h22(v)}
     (REPORTES / "resultados_p2.json").write_text(json.dumps(res, indent=2, ensure_ascii=False))
     print(json.dumps(res, indent=2, ensure_ascii=False))

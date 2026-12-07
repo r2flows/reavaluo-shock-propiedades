@@ -24,18 +24,19 @@ from src.features.contribucion import FACTOR_ACTUALIZACION_BASE_2022
 
 
 def main() -> None:
-    c21 = pl.read_parquet(STAGING / "contribucion_2021_2.parquet")
-    c22 = pl.read_parquet(STAGING / "contribucion_2022_1.parquet")
-    k21 = pl.read_parquet(STAGING / "avaluo_componentes_2021_2.parquet")
-    k22 = pl.read_parquet(STAGING / "avaluo_componentes_2022_1.parquet")
     f = FACTOR_ACTUALIZACION_BASE_2022  # 2S-2021 → 1S-2022
-
     cols = ["avaluo_total", "avaluo_exento", "avaluo_afecto", "contrib_teo", "contrib_semestral", "contrib_obs_sin_aseo", "destino", "rebaja_obs"]
+    comp = ["avaluo_construccion_teo", "avaluo_terreno_teo", "sup_terreno_m2", "sup_construida_total", "copropiedad", "anio_construccion_max", "clase_calidad_principal"]
+    # Solo las columnas que se usan (Fase 10: con 153 comunas, leer las tablas completas no cabe en memoria)
+    c21 = pl.read_parquet(STAGING / "contribucion_2021_2.parquet", columns=["rol_id", *cols])
+    c22 = pl.read_parquet(STAGING / "contribucion_2022_1.parquet", columns=["rol_id", "cod_comuna", "manzana", *cols, "contrib_teo_gradual", "con_alza_gradual"])
+    k21 = pl.read_parquet(STAGING / "avaluo_componentes_2021_2.parquet", columns=["rol_id", "avaluo_construccion_teo", "avaluo_terreno_teo", "sup_construida_total"])
+    k22 = pl.read_parquet(STAGING / "avaluo_componentes_2022_1.parquet", columns=["rol_id", *comp])
+
     a = c21.select("rol_id", *cols).rename({c: f"{c}_21" for c in cols}).rename({"rebaja_obs_21": "rebaja_21"})
     b = c22.select("rol_id", "cod_comuna", "manzana", *cols, "contrib_teo_gradual", "con_alza_gradual").rename(
         {c: f"{c}_22" for c in cols}
     ).rename({"rebaja_obs_22": "rebaja_22"})
-    comp = ["avaluo_construccion_teo", "avaluo_terreno_teo", "sup_terreno_m2", "sup_construida_total", "copropiedad", "anio_construccion_max", "clase_calidad_principal"]
     ka = k21.select("rol_id", "avaluo_construccion_teo", "avaluo_terreno_teo", "sup_construida_total").rename(
         {"avaluo_construccion_teo": "construccion_21", "avaluo_terreno_teo": "terreno_21", "sup_construida_total": "sup_construida_21"}
     )

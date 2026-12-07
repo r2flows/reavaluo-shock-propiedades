@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import polars as pl
 
-from src.etl.common import MARTS, STAGING, Reporte
+from src.etl.common import GRAN_SANTIAGO, MARTS, STAGING, Reporte
 
 Q_INI, Q_FIN, Q_POST = (2018, 1), (2025, 4), 16
 
@@ -32,7 +32,8 @@ def trimestre(fecha: pl.Expr) -> pl.Expr:
 
 
 def roles_base(rep: Reporte) -> pl.DataFrame:
-    s = pl.read_parquet(MARTS / "shock_2022.parquet")
+    # P3 (D1) es del Gran Santiago: la estandarización del shock y los deciles no deben mezclar regiones (Fase 10).
+    s = pl.read_parquet(MARTS / "shock_2022.parquet").filter(pl.col("cod_comuna").is_in(GRAN_SANTIAGO))
     rep.entrada = s.height
     esp = []
     for sem in ("2021_2", "2022_1"):

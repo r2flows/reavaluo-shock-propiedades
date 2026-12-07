@@ -133,12 +133,12 @@ NAV = (("__ATLAS__", "Mapa"), ("reclamo", "Avalúo 2027"), ("carpeta", "Carpeta"
 
 def barra() -> str:
     enlaces = "".join(f'<a href="{URL_ATLAS if h == "__ATLAS__" else h}">{t}</a>' for h, t in NAV)
-    return (f'<header class="barra"><div class="in"><a class="marca" href="/" aria-label="Avalia, avalúo y propiedades del Gran Santiago">Avalia <span>Gran Santiago</span></a>'
+    return (f'<header class="barra"><div class="in"><a class="marca" href="/" aria-label="Avalia, avalúo y propiedades de Santiago y la zona centro-sur">Avalia <span>Santiago y centro-sur</span></a>'
             f'<nav aria-label="Herramientas">{enlaces}</nav></div></header>')
 
 
 MARCA = "Avalia"
-DESCRIPCION = ("Avalúos, contribuciones 2027, compraventas reales y catastro de las propiedades del Gran Santiago, "
+DESCRIPCION = ("Avalúos, contribuciones 2027, compraventas reales y catastro de las propiedades del Gran Santiago, O'Higgins, Maule, Ñuble y Biobío, "
                "para dueños, corredores y abogados. Busca por rol o dirección.")
 
 
@@ -196,11 +196,26 @@ def informe(cuerpo_html: str, volver: str, texto_volver: str = "← Otra propied
             + cuerpo_html[i:j] + contacto(volver.split("?")[0]) + "</main>" + pie_sitio() + cuerpo_html[j:])
 
 
+def _opciones(opciones: list[tuple[str, str]], seleccion: str | None, grupos: dict[str, str] | None) -> str:
+    """<option> de las comunas; con `grupos` (valor → región) van en <optgroup>, en el orden en que aparece cada región."""
+    def op(v: str, t: str) -> str:
+        return f'<option value="{html.escape(v)}"{" selected" if v == seleccion else ""}>{html.escape(t)}</option>'
+
+    if not grupos:
+        return "".join(op(v, t) for v, t in opciones)
+    por: dict[str, list[str]] = {}
+    for v, t in opciones:
+        por.setdefault(grupos.get(v, "Otras comunas"), []).append(op(v, t))
+    return "".join(f'<optgroup label="{html.escape(g)}">{"".join(xs)}</optgroup>' for g, xs in por.items())
+
+
 def formulario(accion: str, campo_comuna: str, opciones: list[tuple[str, str]], seleccion: str | None, campo_rol: str, valor: str,
-               ejemplo: str, boton: str, metodo: str = "post") -> str:
-    """Formulario de apertura: solo comuna y rol o dirección, ambos obligatorios. metodo="get" deja un enlace reutilizable."""
+               ejemplo: str, boton: str, metodo: str = "post", grupos: dict[str, str] | None = None) -> str:
+    """Formulario de apertura: solo comuna y rol o dirección, ambos obligatorios. metodo="get" deja un enlace reutilizable.
+
+    grupos: valor de la opción → nombre de la región (Fase 10), para agrupar las comunas en el selector."""
     ops = (f'<option value="" disabled{" selected" if not seleccion else ""}>Elige la comuna</option>'
-           + "".join(f'<option value="{html.escape(v)}"{" selected" if v == seleccion else ""}>{html.escape(t)}</option>' for v, t in opciones))
+           + _opciones(opciones, seleccion, grupos))
     return (f'<form class="tarjeta" method="{metodo}" action="{accion}">'
             f'<label for="comuna">Comuna</label><select id="comuna" name="{campo_comuna}" required>{ops}</select>'
             f'<label for="rol">Rol o dirección</label>'

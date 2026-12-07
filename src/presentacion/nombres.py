@@ -26,7 +26,7 @@ from collections import Counter, defaultdict
 
 import polars as pl
 
-from src.etl.common import RAW, REF, ROOT, STAGING
+from src.etl.common import RAW, REF, ROOT, STAGING, ZONAS, zona_de
 
 SALIDA_PQ = STAGING / "microbarrio_nombres.parquet"
 SALIDA_JS = ROOT / "web" / "data" / "calles.json"
@@ -91,13 +91,15 @@ def misma_calle(a: list[str], b: list[str]) -> bool:
     return all(x == y or (len(x) == 1 and y.startswith(x)) or (len(y) == 1 and x.startswith(y)) for x, y in zip(corta, larga))
 
 
-def ortografia() -> dict[str, list[str]]:
-    """Clave sin tildes → nombres OSM con esa clave (sin prefijos)."""
-    archivos = sorted((RAW / "osm").glob("calles_*.csv")) if (RAW / "osm").exists() else []
-    if not archivos:
+def ortografia(zona: str = "gran_santiago") -> dict[str, list[str]]:
+    """Clave sin tildes → nombres OSM con esa clave (sin prefijos), con las calles OSM de la zona."""
+    from src.presentacion.hitos_osm import archivo
+
+    fc = archivo("calles", zona) if (RAW / "osm").exists() else None
+    if fc is None:
         return {}
     idx: dict[str, Counter] = defaultdict(Counter)
-    for linea in archivos[-1].read_text(encoding="utf8").splitlines():
+    for linea in fc.read_text(encoding="utf8").splitlines():
         nombre = linea.strip().strip('"')
         if not nombre:
             continue
@@ -151,18 +153,19 @@ def main() -> None:
     g = f.group_by("microbarrio_id", "cod", "clave").agg(
         pl.struct("numero", "pref").n_unique().alias("frentes"),
         pl.col("manzana").n_unique().alias("manzanas"),
-        pl.col("pref").mode().first().alias("pref"),
+        pl.col("pref").mode().sort().first().alias("pref"),  # moda con desempate fijo (Fase 10: era no determinista)
     )
     tot = g.group_by("cod", "clave").agg(pl.col("frentes").sum().alias("frentes_comuna"))
     g = g.join(tot, on=["cod", "clave"]).with_columns(
         (pl.col("frentes") * (pl.col("frentes") / pl.col("frentes_comuna")).sqrt() * pl.when(pl.col("pref") == "Pje.").then(1 / 3).otherwise(1.0)).alias("puntaje")
     ).filter(pl.col("frentes") >= MIN_FRENTES)
-    osm = ortografia()
+    osms = {z: ortografia(z) for z in ZONAS}
+    osm = osms["gran_santiago"]
     rango = mb.group_by("microbarrio_id").agg(pl.col("manzana").min().alias("a"), pl.col("manzana").max().alias("b"))
     rango = dict(zip(rango["microbarrio_id"].to_list(), zip(rango["a"].to_list(), rango["b"].to_list())))
     calles_mb: dict[str, list[tuple[str, float]]] = {}
     cod_de: dict[str, str] = {}
-    for (mid,), x in g.sort("puntaje", descending=True).group_by(["microbarrio_id"], maintain_order=True):
+    for (mid,), x in g.sort(["puntaje", "clave"], descending=[True, False]).group_by(["microbarrio_id"], maintain_order=True):
         tot_fr = x["frentes"].sum()
         # Variantes de una misma calle en el microbarrio (A ROJAS / A ROJAS JIMENEZ) se suman a la de mayor puntaje
         kept: list[list] = []
@@ -173,7 +176,8 @@ def main() -> None:
                 dup[2] += fr
             else:
                 kept.append([k, p, fr])
-        calles_mb[mid] = [(bonito(k, p, osm), fr / tot_fr) for k, p, fr in kept]
+        oz = osms[zona_de(int(x["cod"][0])) or "gran_santiago"]
+        calles_mb[mid] = [(bonito(k, p, oz), fr / tot_fr) for k, p, fr in kept]
         cod_de[mid] = x["cod"][0]
     # Nombres únicos por comuna
     nombres: dict[str, str] = {}
@@ -194,7 +198,7 @@ def main() -> None:
         "nombre": list(nombres.values()),
         "calles": [json.dumps([[c, round(s * 100)] for c, s in calles_mb[m][:6]], ensure_ascii=False) for m in nombres],
     })
-    out.write_parquet(SALIDA_PQ)
+    out.sort("microbarrio_id").write_parquet(SALIDA_PQ)  # orden fijo: archivos idénticos entre corridas
     # Índice calle → microbarrios (las 8 calles principales de cada microbarrio, con ≥ MIN_FRENTES frentes)
     cuts = pl.read_csv(REF / "comunas_cut.csv", separator=";", schema={"cod_comuna": pl.Int32, "cut": pl.Utf8, "nombre_mapa": pl.Utf8})
     cod2cut = dict(zip(map(str, cuts["cod_comuna"].to_list()), cuts["cut"].to_list()))
@@ -202,7 +206,15 @@ def main() -> None:
     for m, cs in calles_mb.items():
         for c, _ in cs[:8]:
             idx[cod2cut[cod_de[m]]][c].append(m)
-    SALIDA_JS.write_text(json.dumps(idx, ensure_ascii=False, separators=(",", ":")), encoding="utf8")
+    # Un índice por zona: el del Gran Santiago en web/data/calles.json; las regiones en web/data/zonas/{zona}/
+    cut_zona = {cut: zona_de(int(cod)) for cod, cut in cod2cut.items() if zona_de(int(cod))}
+    for zona in ZONAS:
+        sub = {c: {k: sorted(ms) for k, ms in v.items()} for c, v in idx.items() if cut_zona.get(c) == zona}
+        if not sub:
+            continue
+        dest = SALIDA_JS if zona == "gran_santiago" else ROOT / "web" / "data" / "zonas" / zona / "calles.json"
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text(json.dumps(sub, ensure_ascii=False, separators=(",", ":")), encoding="utf8")
     total_mb = mb["microbarrio_id"].n_unique()
     print(f"[nombres] roles: {n_in} entrada, {sin_calle} sin calle/número legible; {len(remap)} variantes con iniciales unidas; ortografía OSM: {'sí' if osm else 'no'} ({len(osm)} nombres)")
     print(f"[nombres] {len(nombres)}/{total_mb} microbarrios con nombre ({total_mb - len(nombres)} quedan con rango de manzanas) → {SALIDA_PQ.relative_to(ROOT)}")

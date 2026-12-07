@@ -32,19 +32,44 @@ GRAN_SANTIAGO = (
     16164, 16165, 16301, 16401,
 )
 
+# Regiones centro-sur (Fase 10, 07-12-2026), con todas sus comunas. Códigos SII, que NO son el CUT: el SII mantiene
+# Ñuble dentro de la región 8 (8101–8121), y el CUT de Ñuble (16xxx) choca con los códigos SII de la RM sur.
+# La equivalencia SII → CUT está en src/etl/ref/comunas_cut.csv y solo se usa para geometría y Conservadores.
+OHIGGINS = (*range(6101, 6118), *range(6201, 6210), 6214, *range(6301, 6307))
+MAULE = (*range(7101, 7110), *range(7201, 7211), *range(7301, 7307), 7309, 7310, *range(7401, 7404))
+NUBLE = tuple(range(8101, 8122))
+BIOBIO = (*range(8201, 8213), *range(8301, 8308), *range(8401, 8415))
+ZONAS: dict[str, tuple[int, ...]] = {
+    "gran_santiago": GRAN_SANTIAGO, "ohiggins": OHIGGINS, "maule": MAULE, "nuble": NUBLE, "biobio": BIOBIO,
+}
+NOMBRE_ZONA = {"gran_santiago": "Gran Santiago", "ohiggins": "O'Higgins", "maule": "Maule", "nuble": "Ñuble", "biobio": "Biobío"}
+# Todo lo que cubren el atlas y las herramientas.
+AMBITO: tuple[int, ...] = tuple(c for z in ZONAS.values() for c in z)
+_ZONA_DE = {c: z for z, cs in ZONAS.items() for c in cs}
+
+
+def zona_de(cod: int) -> str | None:
+    """Zona del estudio de una comuna (código SII), o None si está fuera del ámbito."""
+    return _ZONA_DE.get(int(cod))
+
+
+def expr_zona(col: str = "cod_comuna") -> pl.Expr:
+    """Expresión Polars con la zona de cada fila según su código SII de comuna."""
+    return pl.col(col).replace_strict(_ZONA_DE, default=None, return_dtype=pl.Utf8).alias("zona")
+
 
 @cache
-def _nombres_rm() -> dict[int, str]:
-    t = pl.read_csv(REF / "comunas_rm_nombres.csv", separator=";", schema={"cod_comuna": pl.Int32, "nombre": pl.Utf8})
+def _nombres() -> dict[int, str]:
+    t = pl.read_csv(REF / "comunas_nombres.csv", separator=";", schema={"cod_comuna": pl.Int32, "nombre": pl.Utf8})
     return dict(zip(t["cod_comuna"], t["nombre"]))
 
 
 def nombre_comuna(cod: int, respaldo: str = "") -> str:
-    """Nombre para mostrar, con tildes (Región Metropolitana: src/etl/ref/comunas_rm_nombres.csv).
+    """Nombre para mostrar, con tildes (RM y regiones del estudio: src/etl/ref/comunas_nombres.csv).
 
-    comunas.csv trae los nombres del SII en mayúsculas y sin tildes («NUNOA»); fuera de la RM se usa el respaldo en
-    formato título."""
-    return _nombres_rm().get(int(cod)) or str(respaldo).title()
+    comunas.csv trae los nombres del SII en mayúsculas y sin tildes («NUNOA»); fuera de la tabla se usa el respaldo
+    en formato título."""
+    return _nombres().get(int(cod)) or str(respaldo).title()
 
 
 def comunas() -> pl.DataFrame:

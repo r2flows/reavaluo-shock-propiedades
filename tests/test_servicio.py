@@ -5,7 +5,7 @@ import importlib
 import polars as pl
 import pytest
 
-from src.etl.common import GRAN_SANTIAGO, REF, nombre_comuna
+from src.etl.common import AMBITO, GRAN_SANTIAGO, REF, nombre_comuna
 
 
 def _app(monkeypatch, usuario=None, clave=None):
@@ -50,12 +50,13 @@ def test_clave_corta_no_habilita(monkeypatch):
     assert _cerrada(modapp).get("/cerrada", auth=("prueba", "corta")).status_code == 503
 
 
-def test_nombres_con_tildes_para_toda_la_rm():
+def test_nombres_con_tildes_para_toda_la_rm_y_las_regiones():
     c = pl.read_csv(REF / "comunas.csv", separator=";", schema_overrides={"cod_comuna": pl.Int32})
     rm = c.filter((pl.col("cod_comuna") // 1000).is_between(13, 16))
-    t = pl.read_csv(REF / "comunas_rm_nombres.csv", separator=";", schema_overrides={"cod_comuna": pl.Int32})
-    assert sorted(t["cod_comuna"]) == sorted(rm["cod_comuna"]) and t["nombre"].n_unique() == t.height
+    t = pl.read_csv(REF / "comunas_nombres.csv", separator=";", schema_overrides={"cod_comuna": pl.Int32})
+    assert set(rm["cod_comuna"]) | set(AMBITO) == set(t["cod_comuna"]) and t["cod_comuna"].n_unique() == t.height
     assert set(GRAN_SANTIAGO) <= set(t["cod_comuna"])
+    assert nombre_comuna(8101) == "Chillán" and nombre_comuna(7101) == "Curicó" and nombre_comuna(8401) == "Los Ángeles"
     assert nombre_comuna(15105, "NUNOA") == "Ñuñoa" and nombre_comuna(16303, "SAN JOSE DE MAIPO") == "San José de Maipo"
     assert nombre_comuna(5101, "VALPARAISO") == "Valparaiso"  # fuera de la RM: respaldo en formato título
 
@@ -107,6 +108,6 @@ def test_marca_avalia_y_noindex_en_paginas_por_rol(monkeypatch):
 
     modapp = _app(monkeypatch)
     t = TestClient(modapp.app).get("/").text
-    assert "<title>Avalia · Avalúo y propiedades del Gran Santiago</title>" in t and "noindex" not in t and 'name="description"' in t
+    assert "<title>Avalia · Avalúo y propiedades de Santiago y la zona centro-sur</title>" in t and "noindex" not in t and 'name="description"' in t
     assert 'class="marca"' in t and ">Avalia <span>" in t
     assert "noindex" in modapp.PAGINA_PRIVADA and "noindex" in modapp.PAGINA_ANCHA and "noindex" not in modapp.PAGINA

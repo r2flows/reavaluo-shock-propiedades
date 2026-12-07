@@ -1,8 +1,8 @@
 """Ficha de terreno por rol y búsqueda de roles por dirección (para compradores de terrenos).
 
 Fuentes, en orden de preferencia para un rol:
-  1. Catastro vigente 2026-2S, serie no agrícola (Gran Santiago): roles_2026_2.
-  2. Catastro vigente 2026-2S, serie agrícola (Gran Santiago): agricola_roles_2026_2 + agricola_suelos_2026_2.
+  1. Catastro vigente 2026-2S, serie no agrícola (Gran Santiago y regiones centro-sur): roles_2026_2.
+  2. Catastro vigente 2026-2S, serie agrícola (Gran Santiago y regiones centro-sur): agricola_roles_2026_2 + agricola_suelos_2026_2.
   3. Catastro 2022-1S, serie agrícola (resto de la Región Metropolitana): agricola_roles_2022_1 + suelos.
      Es la foto de hace 4 años; las comunas periurbanas no están descargadas en su versión vigente.
 

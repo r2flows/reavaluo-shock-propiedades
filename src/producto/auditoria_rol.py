@@ -40,7 +40,7 @@ from __future__ import annotations
 
 import polars as pl
 
-from src.etl.common import GRAN_SANTIAGO, MARTS, REF, STAGING, Reporte
+from src.etl.common import AMBITO, MARTS, REF, STAGING, Reporte
 from src.features.avaluo_construccion import REAVALUOS, SEMESTRE_REAVALUO
 from src.features.contribucion import contribucion_teorica
 
@@ -245,7 +245,7 @@ def main() -> None:
     reajuste = ex["2026_2"] / ex["2022_1"]
     salida, bt_sen, bt_univ = [], [], []
     n_entrada = n_aud = 0
-    for c in GRAN_SANTIAGO:
+    for c in AMBITO:  # Fase 10: Gran Santiago + regiones (señales por comuna)
         comp = cargar("2026_2", c)
         if not comp.height:
             continue

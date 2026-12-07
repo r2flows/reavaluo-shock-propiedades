@@ -39,7 +39,7 @@ URL_PRODUCCION = os.environ.get("URL_PRODUCCION", "https://avalia.agentloop.lat"
 URL_RAILWAY = "https://preinforme-titulos-production.up.railway.app"  # URL vieja: redirige con 301 si DOMINIO_CANONICO está definido
 SERVICIO_RAILWAY = "preinforme-titulos"
 # Railway rechazó una subida de 259 MB (28-11-2026) y aceptó 184 MB: se avisa sobre este umbral.
-LIMITE_MB = 230
+LIMITE_MB = 400  # Fase 10: con las regiones el paquete pesa ~335 MB (antes ~195 MB)
 
 S, M, W = ROOT / "data" / "staging", ROOT / "data" / "marts", ROOT / "web" / "data"
 # Archivo publicado → módulos que lo escriben (src/titulos/empaquetar.py y web/data del atlas).
@@ -132,17 +132,21 @@ def pedir(url: str, datos: dict | None = None, timeout: int = 60) -> tuple[int, 
         return e.code, e.read().decode("utf8", "replace"), dict(e.headers)
 
 
-def muestra() -> dict:
-    """Un rol habitacional de Ñuñoa tomado del paquete construido (no se guarda en el repo)."""
+# Comunas de muestra: una del Gran Santiago y una por región (Fase 10)
+MUESTRAS = ((15105, "Ñuñoa"), (6101, "Rancagua"), (7201, "Talca"), (8101, "Chillán"), (8201, "Concepción"))
+
+
+def muestra(cod: int = 15105, comuna: str = "Ñuñoa") -> dict:
+    """Un rol habitacional de la comuna, tomado del paquete construido (no se guarda en el repo)."""
     import polars as pl
 
     r = (pl.scan_parquet(BUILD / "datos" / "staging" / "catastro" / "roles_2026_2.parquet")
-         .filter((pl.col("cod_comuna") == 15105) & (pl.col("destino") == "H") & (pl.col("avaluo_total") > 0) & pl.col("direccion").is_not_null())
+         .filter((pl.col("cod_comuna") == cod) & (pl.col("destino") == "H") & (pl.col("avaluo_total") > 0) & pl.col("direccion").is_not_null())
          .select("rol_id").sort("rol_id").head(1).collect())
     if not r.height:
-        falla("no hay un rol de muestra en el paquete")
+        falla(f"no hay un rol de muestra de {comuna} en el paquete")
     _, m, p = r["rol_id"][0].split("-")
-    return {"cod": 15105, "comuna": "Ñuñoa", "mp": f"{m}-{p}"}
+    return {"cod": cod, "comuna": comuna, "mp": f"{m}-{p}"}
 
 
 # Rutas GET: (ruta, código esperado, texto que debe aparecer). Un test verifica que cubren todas las rutas del servicio.
@@ -159,8 +163,11 @@ GETS = [
     ("/oportunidades?cod=15105", 200, '<option value="15105" selected>Ñuñoa</option>'),
     ("/mapa", 308, ""),
     ("/mapa/", 200, "const ENLACES = {"),
+    ("/mapa/maule", 308, ""),  # Fase 10: atlas por región (/mapa/{zona}/)
+    ("/mapa/maule/", 200, '"id": "maule", "nombre": "Maule"'),
 ]
-JSON_ATLAS = ["/mapa/data/calles.json", "/mapa/data/microbarrios.json", "/mapa/data/microbarrios.geojson"]
+JSON_ATLAS = ["/mapa/data/calles.json", "/mapa/data/microbarrios.json", "/mapa/data/microbarrios.geojson",
+              "/mapa/maule/data/calles.json", "/mapa/maule/data/microbarrios.json", "/mapa/maule/data/microbarrios.geojson"]
 
 
 def probar(base: str, version: str | None) -> list[str]:
@@ -191,14 +198,15 @@ def probar(base: str, version: str | None) -> list[str]:
             valido = False
         ok(c == 200 and valido, f"GET {ruta} → {c}, JSON {'válido' if valido else 'inválido'}")
     ok(pedir(base + "/mapa/data/comunas_cut.csv")[0] == 404, "GET /mapa/data/comunas_cut.csv → 404")
-    m = muestra()
-    for ruta, datos in (("/reclamo", {"comuna": m["comuna"], "rol": m["mp"]}), ("/informe", {"comuna": m["comuna"], "rol": m["mp"]}),
-                        ("/terreno", {"cod": m["cod"], "q": m["mp"]}), ("/carpeta", {"cod": m["cod"], "rol": m["mp"]})):
-        c, cuerpo, _ = pedir(base + ruta, datos, timeout=120)
-        ok(c == 200 and m["mp"] in cuerpo, f"POST {ruta} (rol de muestra de {m['comuna']}) → {c}")
-    # La lista de documentos va por GET (enlace reutilizable). El POST con PDF se prueba en tests/test_documentos.py.
-    c, cuerpo, _ = pedir(f"{base}/documentos?cod={m['cod']}&rol={m['mp']}", timeout=120)
-    ok(c == 200 and "Qué pedir" in cuerpo and m["mp"] in cuerpo, f"GET /documentos (rol de muestra de {m['comuna']}) → {c}")
+    for cod, comuna in MUESTRAS:
+        m = muestra(cod, comuna)
+        for ruta, datos in (("/reclamo", {"comuna": m["comuna"], "rol": m["mp"]}), ("/informe", {"comuna": m["comuna"], "rol": m["mp"]}),
+                            ("/terreno", {"cod": m["cod"], "q": m["mp"]}), ("/carpeta", {"cod": m["cod"], "rol": m["mp"]})):
+            c, cuerpo, _ = pedir(base + ruta, datos, timeout=120)
+            ok(c == 200 and m["mp"] in cuerpo, f"POST {ruta} (rol de muestra de {m['comuna']}) → {c}")
+        # La lista de documentos va por GET (enlace reutilizable). El POST con PDF se prueba en tests/test_documentos.py.
+        c, cuerpo, _ = pedir(f"{base}/documentos?cod={m['cod']}&rol={m['mp']}", timeout=120)
+        ok(c == 200 and "Qué pedir" in cuerpo and m["mp"] in cuerpo, f"GET /documentos (rol de muestra de {m['comuna']}) → {c}")
     return fallas
 
 

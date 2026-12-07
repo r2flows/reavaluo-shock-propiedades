@@ -37,3 +37,21 @@
 
 ## Lista de envío (en el CRM, no aquí)
 10 periodistas de economía, vivienda y servicios en medios nacionales y radios. En la lista: el medio, la sección y la fecha de envío.
+
+## Versión regional (desde el 07-12-2026, Fase 10): una nota por región para medios regionales
+Escenario moderado (S2), estimaciones no oficiales al 07-12-2026. Viviendas que dejarían de estar exentas:
+- **Maule:** unas 2.962. Talca, unas 1.478; Curicó, unas 439; Linares, unas 321.
+- **O'Higgins:** unas 2.589. San Vicente, unas 652; Rengo, unas 523; Rancagua, unas 408.
+- **Biobío:** unas 2.330. Concepción, unas 848.
+- **Ñuble:** unas 872. Chillán, unas 487.
+
+**Titular sugerido (por región):** «Reavalúo 2027: unas [N] viviendas de [región] que hoy no pagan contribuciones pasarían a pagar».
+
+**Enlace con utm:** `https://avalia.agentloop.lat/mapa/[zona]/?utm_source=prensa&utm_campaign=regional-[zona]`. Zonas: ohiggins, maule, nuble, biobio.
+
+**Metodología regional:**
+- Mismos datos públicos del SII que en el Gran Santiago.
+- El exento y las tasas son nacionales.
+- El movimiento del mercado se calcula comuna por comuna con las compraventas de cada región.
+- Backtest del reavalúo 2022: error mediano por rol de 4,8% a 8,7% según la región (8,9% en el Gran Santiago).
+

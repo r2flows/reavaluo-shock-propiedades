@@ -134,3 +134,14 @@ Tasa observada fuera de muestra por nivel ("cualquier cambio" en 4 años):
   - listado ordenado por probabilidad (o por ahorro), **limitado a 30 filas por consulta**, además del límite de 60 consultas cada 10 minutos por IP.
 - **Nivel 3:** cada fila lleva a la ficha de terreno y a la carpeta, que ya existían.
 - **En pantallas chicas,** la tabla pasa a tarjetas.
+
+### Fase 10: regiones centro-sur y corrección de un empate (07-12-2026)
+- **Regiones:** el modelo se estima, valida y calibra **por zona**, con la misma especificación (§1–§5) y GroupKFold por comuna dentro de cada zona: Gran Santiago, O'Higgins, Maule, Ñuble y Biobío. Las regiones no cambian el modelo del Gran Santiago. Sus validaciones quedan en `oportunidades.json`, bajo `regiones`.
+- **Corrección (no es un cambio de especificación):**
+  - **El error:** la variable `clase_calidad_principal`, de donde salen el material y la calidad, se calculaba con `mode().first()`. Cuando dos clases empataban en número de líneas, el resultado dependía del orden interno de Polars y cambiaba entre corridas, en ~5% de los roles.
+  - **La corrección:** desde ahora el empate se resuelve por la mayor superficie construida y, si persiste, por orden alfabético (`src/features/avaluo_construccion.py`).
+  - **Efecto en el Gran Santiago:**
+    - oportunidades: de 121.733 a 122.741 predios; 109.681 mantienen tipo y nivel;
+    - auditor de avalúo: de 20.674 a 20.176 señales, con 19.888 en común;
+    - las contribuciones 2027 estimadas no cambian.
+  - **Verificación:** la cadena completa se corrió dos veces seguidas con resultados idénticos (`src.etl.huella_gs`).

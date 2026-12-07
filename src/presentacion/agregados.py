@@ -15,7 +15,9 @@ Series por comuna: brecha 2018–2026 e índice SPAR 2010–2026.
 
 Las comunas SII Santiago Centro/Oeste/Sur se agregan en Santiago (CUT 13101). Indicadores de ventas con n < 30 → null.
 
-Salida: web/data/comunas.json
+Fase 10: una salida por zona (todas las tablas pasan por cut_map(), que se filtra a las comunas de la zona; el
+p75 de avalúo/precio es el de la zona).
+Salidas: web/data/comunas.json y microbarrios.json (Gran Santiago); web/data/zonas/{zona}/… (regiones)
 Uso: scripts/correr.sh --mem 4G src.presentacion.agregados
 """
 
@@ -27,15 +29,19 @@ import json
 import numpy as np
 import polars as pl
 
-from src.etl.common import MARTS, REF, ROOT, STAGING
+from src.etl.common import MARTS, REF, ROOT, STAGING, ZONAS
 
 SALIDA = ROOT / "web" / "data" / "comunas.json"
 N_MIN = 30
 ESC = ("S0", "S2", "S1")
 
 
+ZONA = "gran_santiago"
+
+
 def cut_map() -> pl.DataFrame:
-    return pl.read_csv(REF / "comunas_cut.csv", separator=";", schema={"cod_comuna": pl.Int32, "cut": pl.Utf8, "nombre_mapa": pl.Utf8})
+    c = pl.read_csv(REF / "comunas_cut.csv", separator=";", schema={"cod_comuna": pl.Int32, "cut": pl.Utf8, "nombre_mapa": pl.Utf8})
+    return c.filter(pl.col("cod_comuna").is_in(ZONAS[ZONA]))
 
 
 def reavaluo() -> pl.DataFrame:
@@ -208,7 +214,18 @@ def microbarrios() -> dict:
 
 
 def main() -> None:
+    global SALIDA, ZONA
+    for zona in ZONAS:
+        ZONA = zona
+        SALIDA = ROOT / "web" / "data" / ("comunas.json" if zona == "gran_santiago" else f"zonas/{zona}/comunas.json")
+        una_zona()
+
+
+def una_zona() -> None:
     v = ventas()
+    if v.is_empty():
+        print(f"[agregados] {ZONA}: sin ventas, se omite")
+        return
     rbm, extra = reclamo_brecha_mercado(v)
     del v
     df = (
@@ -237,7 +254,7 @@ def main() -> None:
     SALIDA.write_text(json.dumps(salida, ensure_ascii=False, separators=(",", ":")), encoding="utf8")
     micro = microbarrios()
     (SALIDA.parent / "microbarrios.json").write_text(json.dumps(micro, ensure_ascii=False, separators=(",", ":")), encoding="utf8")
-    print(f"[agregados] {sum(len(v) for v in micro['comunas'].values())} microbarrios → web/data/microbarrios.json ({(SALIDA.parent / 'microbarrios.json').stat().st_size / 1024:.0f} KB)")
+    print(f"[agregados] {ZONA}: {sum(len(v) for v in micro['comunas'].values())} microbarrios → {(SALIDA.parent / 'microbarrios.json').relative_to(ROOT)} ({(SALIDA.parent / 'microbarrios.json').stat().st_size / 1024:.0f} KB)")
     print(f"[agregados] {len(filas)} comunas → {SALIDA.relative_to(ROOT)} ({SALIDA.stat().st_size / 1024:.0f} KB)")
     print(df.select("nombre", "viviendas", "r27_S1_alza_avaluo_pct", "r27_S1_pct_alza_200k", "rec_aval_precio_mediano", "rec_prd", "bre_cambio_pct", "mer_ret_22_25_pct", "con_pct_exentas").sort("nombre"))
 

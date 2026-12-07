@@ -1,4 +1,4 @@
-"""Fase 7: predictor del reavalúo no agrícola 2027 por rol (Gran Santiago).
+"""Fase 7: predictor del reavalúo no agrícola 2027 por rol (Gran Santiago y, desde la Fase 10, regiones centro-sur).
 
 Método (calibrado con el reavalúo 2022):
   1. Terreno: el SII revalúa el suelo por área homogénea según los precios de mercado. Se modela por microbarrio:
@@ -28,7 +28,7 @@ import json
 import numpy as np
 import polars as pl
 
-from src.etl.common import MARTS, REF, REPORTES, STAGING
+from src.etl.common import MARTS, NOMBRE_ZONA, REF, REPORTES, STAGING, ZONAS
 from src.features.contribucion import CUOTA_MIN_GRADUAL_2022, contribucion_teorica
 
 IPC_22 = 1.051
@@ -37,17 +37,25 @@ COLS = ["rol_id", "cod_comuna", "manzana", "destino", "avaluo_total", "avaluo_co
         "sup_terreno_m2", "copropiedad", "clase_calidad_principal"]
 
 
+# Comunas de la zona que se está estimando (Fase 10: cada zona por separado, así las regiones no mueven el Gran Santiago).
+FILTRO: list[int] | None = None
+
+
+def _f(df: pl.DataFrame) -> pl.DataFrame:
+    return df if FILTRO is None else df.filter(pl.col("cod_comuna").is_in(FILTRO))
+
+
 def comp(sem: str) -> pl.DataFrame:
-    return pl.read_parquet(STAGING / f"avaluo_componentes_{sem}.parquet", columns=COLS)
+    return _f(pl.read_parquet(STAGING / f"avaluo_componentes_{sem}.parquet", columns=COLS))
 
 
 def micro() -> pl.DataFrame:
-    return pl.read_parquet(STAGING / "map_barrio.parquet", columns=["cod_comuna", "manzana", "microbarrio_id", "barrio_id"])
+    return _f(pl.read_parquet(STAGING / "map_barrio.parquet", columns=["cod_comuna", "manzana", "microbarrio_id", "barrio_id"]))
 
 
 def features(anios: tuple[int, int, int], spar_desde: int, spar_hasta: int, terreno: pl.DataFrame) -> pl.DataFrame:
     """Variables por microbarrio con información de los años dados (sin mirar el año del reavalúo)."""
-    v = pl.read_parquet(MARTS / "fct_venta.parquet", columns=["microbarrio_id", "barrio_id", "cod_comuna", "anio", "ratio_ia", "outlier_precio", "primera_venta_obra_nueva"])
+    v = _f(pl.read_parquet(MARTS / "fct_venta.parquet", columns=["microbarrio_id", "barrio_id", "cod_comuna", "anio", "ratio_ia", "outlier_precio", "primera_venta_obra_nueva"]))
     v = v.filter(pl.col("anio").is_in(list(anios)) & pl.col("ratio_ia").is_not_null() & ~pl.col("outlier_precio") & ~pl.col("primera_venta_obra_nueva"))
     v = v.with_columns(pl.col("ratio_ia").log().alias("lr"))
     c = v.group_by("cod_comuna").agg(pl.col("lr").median().alias("lb_comuna"))
@@ -157,12 +165,12 @@ ESCENARIOS = {  # fracción del cierre de brecha de 2022 que el SII repetiría e
 
 
 def brecha_comunal(anios: list[int]) -> pl.DataFrame:
-    v = pl.read_parquet(MARTS / "fct_venta.parquet", columns=["cod_comuna", "anio", "ratio_ia", "outlier_precio", "primera_venta_obra_nueva"])
+    v = _f(pl.read_parquet(MARTS / "fct_venta.parquet", columns=["cod_comuna", "anio", "ratio_ia", "outlier_precio", "primera_venta_obra_nueva"]))
     v = v.filter(pl.col("anio").is_in(anios) & pl.col("ratio_ia").is_not_null() & ~pl.col("outlier_precio") & ~pl.col("primera_venta_obra_nueva"))
     return v.group_by("cod_comuna").agg(pl.col("ratio_ia").log().median().alias("lb"))
 
 
-def proyectar_2027(rep: dict) -> pl.DataFrame:
+def proyectar_2027(rep: dict, nac: dict | None = None) -> pl.DataFrame:
     """Avalúo y contribución 2027 por rol en tres escenarios de nivel (alza uniforme dentro de cada comuna).
 
     Nivel por comuna:  L_c = max(0, m̄ + 0,45·(m_c − m̄) + f · cierre_2022),  m_c = lb_c(2024–26) − lb_c(2022–23)
@@ -170,13 +178,19 @@ def proyectar_2027(rep: dict) -> pl.DataFrame:
       - f · cierre_2022 es un cierre adicional de la brecha como el de 2022 (f = 0; 0,5; 1).
     Tasas: regla del tope de +10% de recaudación (aproximada con el Gran Santiago, todos los destinos).
     Exento y cambio de tasa: × crecimiento del avalúo habitacional.
+
+    nac: parámetros nacionales calibrados en el Gran Santiago (cierre de brecha 2022, mediana del movimiento de mercado,
+    crecimiento del avalúo habitacional y factor de tasas por escenario). El exento y las tasas son iguales en todo el
+    país, así que las regiones los reutilizan; de sus datos sale solo el movimiento de mercado de cada comuna.
     """
     b1921, b2223, b2426 = brecha_comunal([2019, 2020, 2021]), brecha_comunal([2022, 2023]), brecha_comunal([2024, 2025, 2026])
     cierre = b1921.join(b2223, on="cod_comuna", suffix="_22").select((pl.col("lb") - pl.col("lb_22")).alias("c"))["c"].median()
+    if nac is not None:
+        cierre = nac["cierre"]
     mov = b2426.join(b2223, on="cod_comuna", suffix="_22").select("cod_comuna", (pl.col("lb") - pl.col("lb_22")).alias("mov_mercado"))
     # Calibración comunal 2022: el SII traspasó ~45% de las diferencias de brecha entre comunas
     # (pendiente 0,45; corr 0,32–0,48; n = 36) y ninguna comuna bajó su avalúo real (mínimo +8%).
-    med = float(mov["mov_mercado"].median())
+    med = float(mov["mov_mercado"].median()) if nac is None else nac["med"]
     mov = mov.with_columns((med + TRASPASO_COMUNAL * (pl.col("mov_mercado") - med)).alias("mov_mercado"))
     rep["cierre_brecha_2022_log"] = round(float(cierre), 4)
     rep["traspaso_comunal_calibrado_2022"] = TRASPASO_COMUNAL
@@ -189,11 +203,14 @@ def proyectar_2027(rep: dict) -> pl.DataFrame:
     giro26 = float(r["contrib_teo"].sum())
     cuota_min = CUOTA_MIN_GRADUAL_2022 * p26["exento_h"] / 47_360_490
     rep["escenarios"] = {}
+    rep["_nac"] = {"cierre": float(cierre), "med": med, "g_h": {}, "ft": {}}
     for esc, f in ESCENARIOS.items():
         A = pl.col("avaluo_total") * (pl.col("mov_mercado") + f * cierre).clip(lower_bound=0.0).exp()  # piso: sin baja real
         x = r.with_columns(A.alias("A27"))
         h = x.filter(pl.col("destino") == "H")
-        g_h = float(h["A27"].sum() / h["avaluo_total"].sum())
+        g_zona = float(h["A27"].sum() / h["avaluo_total"].sum())  # alza del avalúo habitacional de la zona
+        g_h = g_zona if nac is None else nac["g_h"][esc]  # exento y cambio de tasa: nacionales (Gran Santiago)
+        rep["_nac"]["g_h"][esc] = g_h
         base = {"exento_h": p26["exento_h"] * g_h, "cambio_tasa": p26["cambio_tasa"] * g_h, "sobretasa": 0.00025}
 
         def calc(ft: float) -> pl.DataFrame:
@@ -210,7 +227,8 @@ def proyectar_2027(rep: dict) -> pl.DataFrame:
             return contribucion_teorica(y, p), p
 
         y1, _ = calc(1.0)
-        ft = min(1.0, 1.10 * giro26 / float(y1["contrib_teo"].sum()))
+        ft = min(1.0, 1.10 * giro26 / float(y1["contrib_teo"].sum())) if nac is None else nac["ft"][esc]
+        rep["_nac"]["ft"][esc] = ft
         y, p = calc(ft) if ft < 1 else (y1, base | {"t1": 0.00893, "t2": 0.01042, "t_no_h": 0.01042})
         suf = esc.split("_")[0]
         r = r.join(
@@ -224,7 +242,7 @@ def proyectar_2027(rep: dict) -> pl.DataFrame:
         hh = r.filter(pl.col("destino") == "H")
         sube = (hh[f"contrib_27_{suf}"] - hh["contrib_teo"]) * 2
         rep["escenarios"][esc] = {
-            "alza_real_avaluo_habitacional_pct": round((g_h - 1) * 100, 1),
+            "alza_real_avaluo_habitacional_pct": round((g_zona - 1) * 100, 1),
             "factor_tasas_tope_10pct": round(ft, 4),
             "exento_h_$2S2026": round(p["exento_h"]),
             "t1_t2_pct": [round(p["t1"] * 100, 3), round(p["t2"] * 100, 3)],
@@ -238,21 +256,53 @@ def proyectar_2027(rep: dict) -> pl.DataFrame:
     return r
 
 
-def main() -> None:
+def estimar_zona(nac: dict | None, fac_gs: pl.DataFrame | None) -> tuple[dict, pl.DataFrame, pl.DataFrame]:
     rep: dict = {}
     a21, a22 = comp("2021_2"), comp("2022_1")
     obj = objetivo_terreno(a21, a22, IPC_22)
     f = features((2019, 2020, 2021), 2017, 2021, a21)
     d = obj.join(f, on="microbarrio_id", how="inner").filter(pl.col("n_obj") >= 10)
-    rep["backtest_terreno_2022"], dmb, _ = backtest(d)
-    fac_c = factor_construccion()
+    # Las tablas de construcción son nacionales: las regiones usan el factor por clase-calidad del Gran Santiago.
+    fac_c = factor_construccion() if fac_gs is None else fac_gs
+    if d.height >= 2 * len(X_COLS) + 2 and d["cod_comuna"].n_unique() >= 3:
+        rep["backtest_terreno_2022"], dmb, _ = backtest(d)
+    else:
+        rep["backtest_terreno_2022"] = {"microbarrios": d.height, "nota": "muy pocos microbarrios con 10+ roles comparables: sin backtest LOCO"}
+        dmb = d.with_columns(pl.lit(0.0).alias("y_pred_loco"))
     rep["backtest_avaluo_por_rol_2022"] = evaluar_roles(dmb, fac_c)
+    del a21, a22, obj, f, d
+    r = proyectar_2027(rep, nac)
+    return rep, r, fac_c
+
+
+def main() -> None:
+    """Estima cada zona por separado: primero el Gran Santiago (igual que antes de la Fase 10) y luego cada región,
+    con los parámetros nacionales del Gran Santiago (ver proyectar_2027)."""
+    global FILTRO
+    reportes, partes, nac, fac_gs = {}, [], None, None
+    for zona, comunas in ZONAS.items():
+        FILTRO = list(comunas)
+        if comp("2026_2").is_empty():
+            continue
+        rz, r, fac_c = estimar_zona(nac, fac_gs)
+        if zona == "gran_santiago":
+            nac, fac_gs = rz["_nac"], fac_c
+        rz.pop("_nac")
+        reportes[zona] = rz
+        partes.append(r)
+        print(f"[reavaluo2027] {NOMBRE_ZONA[zona]}: {r.height:,} roles")
+    FILTRO = None
+    rep = reportes.pop("gran_santiago")
+    rep["regiones"] = reportes
+    r = pl.concat(partes, how="diagonal_relaxed")
+    _escribir(rep, r)
+
+
+def _escribir(rep: dict, r: pl.DataFrame) -> None:
     rep["conclusion_backtest"] = (
         "La variación entre microbarrios del alza del SII es poco predecible con datos de mercado (R² LOCO ≈ 0,12); "
         "el error por rol (~9%) depende sobre todo de acertar el nivel. 2027 se proyecta por escenarios de nivel, uniformes dentro de cada comuna."
     )
-    del a21, a22, obj, f, d
-    r = proyectar_2027(rep)
     r.write_parquet(MARTS / "reavaluo2027_roles.parquet", compression="zstd")
     h = r.filter(pl.col("destino") == "H")
     por_comuna = h.group_by("cod_comuna").agg(

@@ -25,7 +25,7 @@ from datetime import date
 
 import polars as pl
 
-from src.etl.common import REF, STAGING, Reporte
+from src.etl.common import REF, STAGING, ZONAS, Reporte
 
 # Depreciación: (% anual, % máximo) por clase
 _DEP_BASE = {c: (0.008, 0.60) for c in "A B C L GA GB GC GL EA EB M SA SB TA TL".split()}
@@ -108,10 +108,33 @@ def valorar_lineas(lineas: pl.DataFrame, reavaluo: str, fipc: float) -> pl.DataF
 
 
 def separar(semestre: str) -> tuple[pl.DataFrame, dict]:
+    """Por bloques de comunas (una zona a la vez): todo el cálculo es por línea y por rol, así que el resultado no cambia
+    y la memoria alcanza con las 153 comunas de la Fase 10."""
+    roles_f = STAGING / "catastro" / f"roles_{semestre}.parquet"
+    cods = pl.scan_parquet(roles_f).select(pl.col("cod_comuna").unique()).collect()["cod_comuna"].to_list()
+    bloques = [[c for c in z if c in set(cods)] for z in ZONAS.values()]
+    resto = sorted(set(cods) - {c for b in bloques for c in b})
+    bloques = [b for b in bloques + [resto] if b]
+    partes, notas = [], None
+    for b in bloques:
+        out, nb = _separar(semestre, b)
+        partes.append(out)
+        if notas is None:
+            notas = nb
+        else:
+            for k in ("lineas_sin_vuc", "lineas_sin_anio"):
+                notas[k] += nb[k]
+            for k, v in nb["condiciones_especiales_sin_factor"].items():
+                notas["condiciones_especiales_sin_factor"][k] = notas["condiciones_especiales_sin_factor"].get(k, 0) + v
+    return pl.concat(partes), notas
+
+
+def _separar(semestre: str, comunas: list[int]) -> tuple[pl.DataFrame, dict]:
     reav = SEMESTRE_REAVALUO[semestre]
     fipc = factor_ipc(semestre)
-    lineas = pl.read_parquet(STAGING / "catastro" / f"lineas_{semestre}.parquet")
-    roles = pl.read_parquet(STAGING / "catastro" / f"roles_{semestre}.parquet")
+    filtro = pl.col("cod_comuna").is_in(comunas)
+    lineas = pl.scan_parquet(STAGING / "catastro" / f"lineas_{semestre}.parquet").filter(filtro).collect()
+    roles = pl.scan_parquet(STAGING / "catastro" / f"roles_{semestre}.parquet").filter(filtro).collect()
     val = valorar_lineas(lineas, reav, fipc)
     notas = {
         "reavaluo": reav,
@@ -128,8 +151,19 @@ def separar(semestre: str) -> tuple[pl.DataFrame, dict]:
         pl.col("sup_construida").sum().alias("sup_construida_total"),
         pl.col("vuc").is_null().any().alias("linea_sin_vuc"),
         pl.col("anio_construccion").filter(pl.col("anio_construccion") > 1800).max().alias("anio_construccion_max"),
-        (pl.col("clase") + pl.col("calidad").fill_null("")).mode().first().alias("clase_calidad_principal"),
     )
+    # Clase-calidad principal = la más frecuente entre las líneas del rol. Antes era mode().first(), que ante empates
+    # dependía del orden interno de Polars (cambiaba entre corridas en ~5% de los roles; detectado en la Fase 10).
+    # Desempate determinista: más superficie construida y, si persiste, orden alfabético.
+    cc = (
+        val.with_columns((pl.col("clase") + pl.col("calidad").fill_null("")).alias("cc"))
+        .filter(pl.col("cc").is_not_null())
+        .group_by("rol_id", "cc").agg(pl.len().alias("n"), pl.col("sup_construida").sum().alias("s"))
+        .sort(["rol_id", "n", "s", "cc"], descending=[False, True, True, False])
+        .unique("rol_id", keep="first", maintain_order=True)
+        .select("rol_id", pl.col("cc").alias("clase_calidad_principal"))
+    )
+    por_rol = por_rol.join(cc, on="rol_id", how="left")
     out = roles.select(
         "rol_id", "cod_comuna", "manzana", "predio", "destino", "avaluo_total", "sup_terreno_m2", "bc1_predio"
     ).join(por_rol, on="rol_id", how="left").with_columns(

@@ -56,7 +56,7 @@ def main() -> None:
         src = ROOT / f
         (BUILD / f).write_bytes(src.read_bytes() if src.exists() else b"")
     for f in ("comunas_cut.csv", "cbr_por_comuna.csv", "tramites_documentos.csv", "comunas.csv", "vuc_2022.csv", "vuc_2018.csv", "factor_comunal.csv", "parametros_impuesto.csv",
-              "clases_suelo_sii.csv", "ubicaciones_sii.csv", "comunas_rm_nombres.csv"):
+              "clases_suelo_sii.csv", "ubicaciones_sii.csv", "comunas_nombres.csv"):
         shutil.copy(REF / f, BUILD / "src" / "etl" / "ref" / f)
     for f in ("__init__.py", "app.py", "preinforme.py", "certificados.py", "estilo.py", "documentos.py", "metricas.py"):
         shutil.copy(ROOT / "src" / "titulos" / f, BUILD / "src" / "titulos" / f)
@@ -70,6 +70,14 @@ def main() -> None:
     (BUILD / "atlas").mkdir()
     for f in atlas:
         shutil.copy(f, BUILD / "atlas" / f.name)
+    # Regiones (Fase 10): web/build/zonas/{zona}/index.html y data/ → atlas/zonas/{zona}/
+    zonas = ROOT / "web" / "build" / "zonas"
+    if zonas.exists():
+        for z in sorted(d for d in zonas.iterdir() if (d / "index.html").exists()):
+            (BUILD / "atlas" / "zonas" / z.name).mkdir(parents=True)
+            shutil.copy(z / "index.html", BUILD / "atlas" / "zonas" / z.name / "index.html")
+            for f in (z / "data").glob("*json"):  # .json y .geojson
+                shutil.copy(f, BUILD / "atlas" / "zonas" / z.name / f.name)
     (BUILD / "requirements.txt").write_text(REQ)
     (BUILD / "VERSION").write_text(version() + "\n")
     (BUILD / "Dockerfile").write_text(DOCKERFILE)

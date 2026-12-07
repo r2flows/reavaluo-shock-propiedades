@@ -165,7 +165,7 @@ def informe(d: dict) -> str:
         if con.get("rebaja_obs") in ("100%", "50%"):
             t27 += "<p class=nota>Su cobro actual es la mitad o menos que el de la fórmula: parece tener un beneficio (por ejemplo, de adulto mayor). La estimación no lo incluye; verifique sus requisitos y el tope de avalúo para 2027.</p>"
     else:
-        t27 = "<p>Sin estimación para este rol (solo se calcula para los roles del modelo del Gran Santiago).</p>"
+        t27 = "<p>Sin estimación para este rol (solo se calcula para los roles no agrícolas del Gran Santiago y de las regiones de O'Higgins, Maule, Ñuble y Biobío).</p>"
 
     # 3. Datos registrados
     lv = valorar(d["lineas"], exento_h)
@@ -274,7 +274,7 @@ def main() -> None:
     for r in roles:
         d = leer(pi.resolver(r, a.comuna))
         if d is None:
-            print(f"[expediente] {r}: no está en el catastro del Gran Santiago")
+            print(f"[expediente] {r}: no está en el catastro de las zonas del estudio")
             no += 1
             continue
         out = SALIDA / f"{d['rol_id']}.html"

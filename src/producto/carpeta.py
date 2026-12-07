@@ -6,7 +6,7 @@ Secciones:
   3. Antifraude: si se suben certificados del Conservador y el RUT del vendedor (src.producto.antifraude y
      src.titulos.certificados), procesados SOLO EN MEMORIA.
   4. Historia de transferencias (F2890).
-  5. Valor: comparables depurados y evolución del índice de precios del barrio (solo viviendas del Gran Santiago).
+  5. Valor: comparables depurados y evolución del índice de precios del barrio (solo viviendas, serie no agrícola).
   6. Riesgos y documentos (src.producto.diligencia).
   7. Trámites por organismo, con casillas de estado para imprimir.
 Se imprime o guarda como PDF desde el navegador (Ctrl+P); el CSS de impresión oculta los formularios.
@@ -92,8 +92,8 @@ def armar(rid: str, comuna: str, corredora: str = "", lecturas: list | None = No
     copro = (r.get("bc1_predio") or 0) > 0
     hoy = dt.date.today()
 
-    # Valor (solo viviendas y comercio del Gran Santiago, serie no agrícola vigente)
-    valor = "<p>Sin comparables para este tipo de predio: por ahora solo se calculan para viviendas del Gran Santiago (los terrenos, parcelas y predios agrícolas no tienen suficientes ventas parecidas).</p>"
+    # Valor (solo viviendas y comercio, serie no agrícola vigente)
+    valor = "<p>Sin comparables para este tipo de predio: por ahora solo se calculan para viviendas de la serie no agrícola (los terrenos, parcelas y predios agrícolas no tienen suficientes ventas parecidas).</p>"
     if d["serie"] == "No agrícola" and d["semestre"] == "2026-2S" and r.get("destino") == "H":
         from src.producto import expediente as exp
 
@@ -149,8 +149,9 @@ def armar(rid: str, comuna: str, corredora: str = "", lecturas: list | None = No
 
     # Trámites
     cbr = cbr_de(int(rid.split("-")[0]))
+    rm = 13 <= int(rid.split("-")[0]) // 1000 <= 16  # códigos SII de la Región Metropolitana
     filas_tr = "".join(
-        f"<tr><td>☐ pedido<br>☐ recibido</td><td><b>{e(doc)}</b><br><span class=nota>{e(para)}</span></td><td>{e(org)}</td><td>{e(cbr if 'Conservador' in org and 'Conservador' in donde else donde)}</td></tr>"
+        f"<tr><td>☐ pedido<br>☐ recibido</td><td><b>{e(doc)}</b><br><span class=nota>{e(para)}</span></td><td>{e(org)}</td><td>{e(cbr if 'Conservador' in org and 'Conservador' in donde else (donde if rm else donde.replace('SERVIU Metropolitano', 'SERVIU de la región')))}</td></tr>"
         for _, org, doc, para, donde, _c in tramites(alertas, copro)
     )
     sem = "".join(f"<tr><td>{e(n)}</td><td><span class='niv' style='background:{ {'alerta': '#b42318', 'revisar': '#b54708', 'sin alertas': '#067647', 'no verificado': '#475467'}[s] }'>{e(s)}</span></td></tr>" for n, s, _ in dil.semaforo(alertas))

@@ -19,12 +19,32 @@ import urllib.request
 
 import polars as pl
 
-from src.etl.common import RAW, REF, STAGING
+from src.etl.common import RAW, REF, STAGING, ZONAS, zona_de
 
 CACHE = RAW / "geo" / "geocode_cache.jsonl"
 URL = "https://nominatim.openstreetmap.org/search"
 UA = "atlas-avaluo-santiago/0.1 (investigacion academica; contacto via repositorio publico)"
-VIEWBOX = "-70.95,-33.25,-70.30,-33.75"
+VIEWBOX = "-70.95,-33.25,-70.30,-33.75"  # Gran Santiago (sin cambios desde la Fase 9)
+
+
+def viewbox(zona: str) -> str:
+    """Caja de búsqueda de Nominatim: la del Gran Santiago o la de los polígonos comunales de la región (+0,05°)."""
+    if zona == "gran_santiago":
+        return VIEWBOX
+    from src.presentacion.geometria import zona_geo
+
+    xs, ys = [], []
+
+    def recorrer(c):
+        if isinstance(c[0], (int, float)):
+            xs.append(c[0]); ys.append(c[1])
+        else:
+            for x in c:
+                recorrer(x)
+
+    for f in zona_geo(zona)["features"]:
+        recorrer(f["geometry"]["coordinates"])
+    return f"{min(xs) - 0.05:.2f},{max(ys) + 0.05:.2f},{max(xs) + 0.05:.2f},{min(ys) - 0.05:.2f}"
 ABREV = [
     (r"^(PJ|PJE|PSJE|PSJ)\.? ", "PASAJE "),
     (r"^(AV|AVDA)\.? ", "AVENIDA "),
@@ -69,11 +89,12 @@ def muestra() -> pl.DataFrame:
                     usadas.add(p)
                     filas.append((mid, mz, p[0], p[1], cand["nombre_mapa"][0]))
                     break
-    return pl.DataFrame(filas, schema=["microbarrio_id", "manzana", "calle", "numero", "comuna"], orient="row")
+    out = pl.DataFrame(filas, schema=["microbarrio_id", "manzana", "calle", "numero", "comuna"], orient="row")
+    return out.with_columns(pl.col("microbarrio_id").str.split("-").list.first().cast(pl.Int32).map_elements(zona_de, return_dtype=pl.Utf8).alias("zona"))
 
 
-def consultar(calle: str, numero: str, comuna: str) -> dict:
-    q = {"street": f"{numero} {calle}", "city": comuna, "country": "Chile", "format": "jsonv2", "limit": 1, "viewbox": VIEWBOX, "bounded": 1}
+def consultar(calle: str, numero: str, comuna: str, caja: str = VIEWBOX) -> dict:
+    q = {"street": f"{numero} {calle}", "city": comuna, "country": "Chile", "format": "jsonv2", "limit": 1, "viewbox": caja, "bounded": 1}
     req = urllib.request.Request(URL + "?" + urllib.parse.urlencode(q), headers={"User-Agent": UA, "Accept-Language": "es"})
     with urllib.request.urlopen(req, timeout=30) as r:
         res = json.loads(r.read().decode("utf8"))
@@ -84,7 +105,8 @@ def consultar(calle: str, numero: str, comuna: str) -> dict:
 
 
 def main() -> None:
-    m = muestra()
+    m = muestra().filter(pl.col("zona").is_not_null())
+    cajas = {z: viewbox(z) for z in ZONAS}
     hechos = set()
     if CACHE.exists():
         for linea in CACHE.read_text(encoding="utf8").splitlines():
@@ -97,7 +119,7 @@ def main() -> None:
             clave = f"{r['comuna']}|{r['calle']}|{r['numero']}"
             t0 = time.time()
             try:
-                res = consultar(r["calle"], r["numero"], r["comuna"])
+                res = consultar(r["calle"], r["numero"], r["comuna"], cajas[r["zona"]])
             except Exception as e:  # red o HTTP: se registra y se sigue; se puede reintentar luego
                 res = {"ok": False, "error": str(e)[:120]}
                 time.sleep(5)

@@ -7,7 +7,10 @@
 3. Polígono = celda de Voronoi del centro entre los centros de su comuna (en coordenadas escaladas por cos(lat)),
    recortada al límite comunal y a un radio de 2 km del centro.
 
-Salida: web/data/microbarrios.geojson (properties: id, cut, ubicacion, n_puntos)
+   Si la comuna tiene un solo microbarrio (comunas chicas de las regiones, Fase 10), su polígono es la comuna entera.
+
+Salidas: web/data/microbarrios.geojson (Gran Santiago) y web/data/zonas/{zona}/microbarrios.geojson
+         (properties: id, cut, ubicacion, n_puntos)
 Uso: scripts/correr.sh --mem 3G src.presentacion.microgeo
 """
 
@@ -21,23 +24,41 @@ import polars as pl
 from shapely import affinity, voronoi_polygons
 from shapely.geometry import MultiPoint, Point, mapping, shape
 
-from src.etl.common import RAW, REF, ROOT, STAGING
+from src.etl.common import RAW, REF, ROOT, STAGING, ZONAS
+from src.presentacion.geometria import zona_geo
 
 SALIDA = ROOT / "web" / "data" / "microbarrios.geojson"
 KX = math.cos(math.radians(33.5))  # escala este-oeste a la latitud de Santiago
 RADIO_KM, OUTLIER_KM = 2.0, 1.5
 
 
+LAT_ZONA = {"gran_santiago": 33.5, "ohiggins": 34.4, "maule": 35.6, "nuble": 36.6, "biobio": 37.3}
+
+
 def km(a: tuple[float, float], b: tuple[float, float]) -> float:
     return math.hypot((a[0] - b[0]) * 111.32 * KX, (a[1] - b[1]) * 110.57)
 
 
+def salida(zona: str):
+    return SALIDA if zona == "gran_santiago" else ROOT / "web" / "data" / "zonas" / zona / "microbarrios.geojson"
+
+
 def main() -> None:
+    global KX
+    for zona in ZONAS:
+        KX = math.cos(math.radians(LAT_ZONA[zona]))
+        una_zona(zona)
+
+
+def una_zona(zona: str) -> None:
+    SALIDA = salida(zona)
     cuts = pl.read_csv(REF / "comunas_cut.csv", separator=";", schema={"cod_comuna": pl.Int32, "cut": pl.Utf8, "nombre_mapa": pl.Utf8})
     cod2cut = dict(zip(cuts["cod_comuna"].to_list(), cuts["cut"].to_list()))
-    comunas = {f["properties"]["cut"]: shape(f["geometry"]) for f in json.loads((ROOT / "web" / "data" / "comunas.geojson").read_text())["features"]}
+    comunas = {f["properties"]["cut"]: shape(f["geometry"]) for f in zona_geo(zona)["features"]}
 
-    mb = pl.read_parquet(STAGING / "map_barrio.parquet", columns=["cod_comuna", "manzana", "microbarrio_id"])
+    mb = pl.read_parquet(STAGING / "map_barrio.parquet", columns=["cod_comuna", "manzana", "microbarrio_id"]).filter(pl.col("cod_comuna").is_in(ZONAS[zona]))
+    if mb.is_empty():
+        return
     orden = mb.group_by("microbarrio_id", "cod_comuna").agg(pl.col("manzana").min().alias("mz_min")).sort("cod_comuna", "mz_min")
 
     pts: dict[str, list[tuple[float, float]]] = {}
@@ -46,6 +67,8 @@ def main() -> None:
         if not r.get("ok"):
             continue
         cut = cod2cut[int(r["microbarrio_id"].split("-")[0])]
+        if cut not in comunas:  # otra zona
+            continue
         p = (r["lon"], r["lat"])
         if comunas[cut].contains(Point(p)):
             pts.setdefault(r["microbarrio_id"], []).append(p)
@@ -72,10 +95,17 @@ def main() -> None:
                 continue
             centros[mid] = (c, "interpolado", 0)
 
+    # Comunas con un solo microbarrio: aunque no tenga puntos, su polígono es la comuna entera.
+    for mid, cod in orden.select("microbarrio_id", "cod_comuna").iter_rows():
+        if mid not in centros and orden.filter(pl.col("cod_comuna") == cod).height == 1 and cod2cut.get(cod) in comunas:
+            q = comunas[cod2cut[cod]].representative_point()
+            centros[mid] = ((q.x, q.y), "comuna", 0)
+
     feats = []
     por_cut: dict[str, list[str]] = {}
     for mid in centros:
         por_cut.setdefault(cod2cut[int(mid.split("-")[0])], []).append(mid)
+    unicos = {c for c, n in orden.group_by("cod_comuna").len().iter_rows() if n == 1}
     for cut, ids in por_cut.items():
         poly = comunas[cut]
         # Desplaza levemente centros duplicados (dos microbarrios interpolados al mismo punto)
@@ -95,10 +125,11 @@ def main() -> None:
             celda = next((c for c in celdas.geoms if c.contains(p)), None)
             if celda is None:
                 continue
-            g = celda.intersection(polyk).intersection(p.buffer(RADIO_KM / 110.57))
+            unico = int(mid.split("-")[0]) in unicos
+            g = polyk if unico else celda.intersection(polyk).intersection(p.buffer(RADIO_KM / 110.57))
             if g.is_empty:
                 continue
-            g = affinity.scale(g, xfact=1 / KX, yfact=1, origin=(0, 0)).simplify(0.0002, preserve_topology=True)
+            g = affinity.scale(g, xfact=1 / KX, yfact=1, origin=(0, 0)).simplify(0.002 if unico else 0.0002, preserve_topology=True)
             _, ubic, n = centros[mid]
             geo = json.loads(json.dumps(mapping(g), default=float))
 
@@ -108,10 +139,11 @@ def main() -> None:
             geo["coordinates"] = r5(geo["coordinates"])
             feats.append({"type": "Feature", "properties": {"id": mid, "cut": cut, "ubicacion": ubic, "n_puntos": n}, "geometry": geo})
 
+    SALIDA.parent.mkdir(parents=True, exist_ok=True)
     SALIDA.write_text(json.dumps({"type": "FeatureCollection", "features": feats}, separators=(",", ":")), encoding="utf8")
     total = orden.height
     geoc = sum(1 for v in centros.values() if v[1] == "geocodificado")
-    print(f"[microgeo] {len(feats)}/{total} microbarrios con polígono ({geoc} geocodificados, {len(centros) - geoc} interpolados) → {SALIDA.relative_to(ROOT)} ({SALIDA.stat().st_size / 1024:.0f} KB)")
+    print(f"[microgeo] {zona}: {len(feats)}/{total} microbarrios con polígono ({geoc} geocodificados, {len(centros) - geoc} interpolados) → {SALIDA.relative_to(ROOT)} ({SALIDA.stat().st_size / 1024:.0f} KB)")
 
 
 if __name__ == "__main__":

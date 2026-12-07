@@ -1,4 +1,4 @@
-"""Empaqueta los datos por rol que necesita el servicio privado de títulos (solo Gran Santiago y solo columnas usadas).
+"""Empaqueta los datos por rol que necesita el servicio privado de títulos (Gran Santiago y regiones centro-sur, solo columnas usadas).
 
 Los archivos se ordenan por rol, así las consultas por rol leen pocos grupos de filas. Comprimidos con zstd.
 Salida: privado/servicio/datos/{staging,marts}/…  (en .gitignore; se sube solo al servicio privado de Railway)
@@ -11,7 +11,7 @@ import shutil
 
 import polars as pl
 
-from src.etl.common import GRAN_SANTIAGO, MARTS, ROOT, STAGING
+from src.etl.common import AMBITO, MARTS, ROOT, STAGING
 
 DEST = ROOT / "privado" / "servicio" / "datos"
 BC = [f"bc{i}_{p}" for i in (1, 2) for p in ("comuna", "manzana", "predio")]
@@ -86,11 +86,12 @@ def main() -> None:
         if cols:
             lf = lf.select(cols)
         if (rel.startswith("staging/catastro/agricola_") and rel.endswith("2022_1.parquet")) or rel in ("staging/f2890.parquet", "staging/fct_transferencia.parquet"):
-            lf = lf.filter((pl.col("cod_comuna") // 1000).is_between(13, 16))  # Región Metropolitana (códigos SII 13–16 mil)
+            # Región Metropolitana completa (códigos SII 13–16 mil) + regiones de la Fase 10
+            lf = lf.filter((pl.col("cod_comuna") // 1000).is_between(13, 16) | pl.col("cod_comuna").is_in(AMBITO))
         elif rel.startswith("staging/catastro/agricola_"):
-            pass  # vigente: ya es solo el Gran Santiago descargado
+            pass  # vigente: ya son solo las comunas descargadas (Gran Santiago y regiones)
         elif orden:
-            lf = lf.filter(pl.col("cod_comuna").is_in(GRAN_SANTIAGO))
+            lf = lf.filter(pl.col("cod_comuna").is_in(AMBITO))
         df = lf.collect()
         df = df.sort(orden) if orden else df
         # Montos en pesos: enteros (se comprimen mucho mejor que los flotantes)

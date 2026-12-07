@@ -28,7 +28,7 @@ from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, Red
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from starlette.formparsers import MultiPartParser
 
-from src.etl.common import REF, ROOT, URL_ATLAS, nombre_comuna
+from src.etl.common import NOMBRE_ZONA, REF, ROOT, URL_ATLAS, nombre_comuna, zona_de
 from src.titulos import certificados as cert
 from src.titulos import documentos as docs
 from src.titulos import estilo
@@ -177,7 +177,7 @@ async def cabeceras(request: Request, call_next):
 
 
 # Páginas generales que los buscadores pueden indexar (sin datos por rol); todo lo demás lleva noindex.
-INDEXABLES = {"/", "/mapa/", "/privacidad", "/reclamo", "/carpeta", "/documentos", "/terreno", "/titulos", "/oportunidades"}
+INDEXABLES = {"/", "/mapa/", "/mapa/ohiggins/", "/mapa/maule/", "/mapa/nuble/", "/mapa/biobio/", "/privacidad", "/reclamo", "/carpeta", "/documentos", "/terreno", "/titulos", "/oportunidades"}
 
 
 def indexable(request: Request) -> bool:
@@ -208,9 +208,35 @@ async def medir(request: Request, call_next):
 
 
 def comunas() -> list[str]:
+    """Nombres de comuna de los formularios por nombre, ordenados por zona (Gran Santiago primero) y alfabéticamente."""
     import polars as pl
 
-    return sorted(pl.read_csv(REF / "comunas_cut.csv", separator=";")["nombre_mapa"].unique().to_list())
+    c = pl.read_csv(REF / "comunas_cut.csv", separator=";").unique("nombre_mapa", keep="first")
+    orden = {z: i for i, z in enumerate(NOMBRE_ZONA)}
+    return [n for _, n in sorted((orden.get(zona_de(k) or "", 99), n) for k, n in zip(c["cod_comuna"], c["nombre_mapa"]))]
+
+
+def _grupo(cod: int) -> str:
+    z = zona_de(cod)
+    if z:
+        return NOMBRE_ZONA[z]
+    return "Resto de la Región Metropolitana" if 13 <= int(cod) // 1000 <= 16 else "Otras comunas"
+
+
+def grupos_por_nombre() -> dict[str, str]:
+    import polars as pl
+
+    c = pl.read_csv(REF / "comunas_cut.csv", separator=";")
+    return {n: _grupo(k) for k, n in zip(c["cod_comuna"], c["nombre_mapa"])}
+
+
+def grupos_por_codigo(ops: list[tuple[str, str]]) -> dict[str, str]:
+    return {v: _grupo(int(v)) for v, _ in ops}
+
+
+def _ordenar_por_grupo(ops: list[tuple[str, str]]) -> list[tuple[str, str]]:
+    orden = {g: i for i, g in enumerate([*NOMBRE_ZONA.values(), "Resto de la Región Metropolitana", "Otras comunas"])}
+    return sorted(ops, key=lambda o: (orden[_grupo(int(o[0]))], o[1]))
 
 
 def _apertura(eyebrow: str, titulo: str, bajada: str, form: str, error: str = "", extra: str = "") -> str:
@@ -222,7 +248,8 @@ def _apertura(eyebrow: str, titulo: str, bajada: str, form: str, error: str = ""
 
 def _form_por_nombre(accion: str, boton: str, comuna: str | None = None, rol: str = "") -> str:
     """Pre-informe y revisión de avalúo: la comuna va por nombre (Santiago agrupa sus tres códigos SII)."""
-    return estilo.formulario(accion, "comuna", [(c, c) for c in comunas()], comuna, "rol", rol, "Ej.: 152-779 o Irarrázaval 366", boton)
+    return estilo.formulario(accion, "comuna", [(c, c) for c in comunas()], comuna, "rol", rol, "Ej.: 152-779 o Irarrázaval 366", boton,
+                             grupos=grupos_por_nombre())
 
 
 TXT_TITULOS = ("Para revisar títulos", "Pre-informe de títulos",
@@ -246,7 +273,7 @@ def version() -> str:
 
 @app.get("/", response_class=HTMLResponse, dependencies=[Depends(limitar)])
 def portada() -> HTMLResponse:
-    return HTMLResponse(PAGINA_INDEXABLE.format(titulo="Avalia · Avalúo y propiedades del Gran Santiago", cuerpo=PORTADA + estilo.contacto("portada")))
+    return HTMLResponse(PAGINA_INDEXABLE.format(titulo="Avalia · Avalúo y propiedades de Santiago y la zona centro-sur", cuerpo=PORTADA + estilo.contacto("portada")))
 
 
 @app.get("/contacto", dependencies=[Depends(limitar)])
@@ -275,7 +302,7 @@ def privacidad() -> HTMLResponse:
     escribir = f'escríbenos a <a href="mailto:{html.escape(correo)}">{html.escape(correo)}</a>' if "@" in correo else "escríbenos por los canales de contacto del sitio"
     cuerpo = f"""<p class="eyebrow">Aviso de privacidad</p><h1>Cómo tratamos tus datos</h1>
 <p class="lede">Avalia es un proyecto en etapa beta, aún sin sociedad constituida. Usa datos públicos del SII para
-mostrar información de propiedades del Gran Santiago.</p>
+mostrar información de propiedades de el Gran Santiago y las regiones de O'Higgins, Maule, Ñuble y Biobío.</p>
 <h2>Lo que consultas</h2>
 <p>Cuando buscas un rol o una dirección, calculamos el informe en el momento con datos públicos (catastro y avalúos del SII
 y compraventas informadas en el Formulario 2890). No guardamos qué propiedad consultaste ni quién eres.</p>
@@ -312,11 +339,16 @@ def estadisticas() -> HTMLResponse:
 ATLAS_JSON = ("calles.json", "microbarrios.json", "microbarrios.geojson")
 
 
-def _archivo_atlas(nombre: str):
-    for f in (ROOT / "atlas" / nombre, ROOT / "web" / "build" / (nombre if nombre == "index.html" else f"data/{nombre}")):
+ZONAS_ATLAS = ("ohiggins", "maule", "nuble", "biobio")  # Fase 10: /mapa/{zona}/ (el Gran Santiago sigue en /mapa/)
+
+
+def _archivo_atlas(nombre: str, zona: str = ""):
+    """Archivo del atlas: en el despliegue, atlas/[zonas/{zona}/]; en local, web/build/[zonas/{zona}/]."""
+    sub = f"zonas/{zona}/" if zona else ""
+    for f in (ROOT / "atlas" / f"{sub}{nombre}", ROOT / "web" / "build" / (f"{sub}{nombre}" if nombre == "index.html" else f"{sub}data/{nombre}")):
         if f.is_file():
             return f
-    raise HTTPException(404, "Atlas no disponible")
+    raise HTTPException(404)
 
 
 @app.get("/mapa", include_in_schema=False)
@@ -334,6 +366,27 @@ def mapa_datos(nombre: str) -> FileResponse:
     if nombre not in ATLAS_JSON:  # lista cerrada: no sirve ningún otro archivo
         raise HTTPException(404)
     return FileResponse(_archivo_atlas(nombre), media_type="application/geo+json" if nombre.endswith(".geojson") else "application/json")
+
+
+@app.get("/mapa/{zona}", include_in_schema=False)
+def mapa_zona_sin_barra(zona: str) -> RedirectResponse:
+    if zona not in ZONAS_ATLAS:
+        raise HTTPException(404)
+    return RedirectResponse(f"/mapa/{zona}/", status_code=308)
+
+
+@app.get("/mapa/{zona}/", include_in_schema=False)
+def mapa_zona(zona: str) -> FileResponse:
+    if zona not in ZONAS_ATLAS:  # lista cerrada
+        raise HTTPException(404)
+    return FileResponse(_archivo_atlas("index.html", zona), media_type="text/html; charset=utf-8")
+
+
+@app.get("/mapa/{zona}/data/{nombre}", include_in_schema=False)
+def mapa_zona_datos(zona: str, nombre: str) -> FileResponse:
+    if zona not in ZONAS_ATLAS or nombre not in ATLAS_JSON:
+        raise HTTPException(404)
+    return FileResponse(_archivo_atlas(nombre, zona), media_type="application/geo+json" if nombre.endswith(".geojson") else "application/json")
 
 
 @app.get("/titulos", response_class=HTMLResponse, dependencies=[Depends(limitar)])
@@ -361,7 +414,7 @@ async def informe(request: Request, rol: str = Form(...), comuna: str = Form(...
             return resp
     d = pi.leer(cands)
     if d is None:
-        return HTMLResponse(inicio(f"El rol {rol} de {comuna} no está en el catastro 2021–2026 del Gran Santiago."), status_code=404)
+        return HTMLResponse(inicio(f"El rol {rol} de {comuna} no está en el catastro 2021–2026 de las zonas que cubrimos (Gran Santiago, O'Higgins, Maule, Ñuble y Biobío)."), status_code=404)
     extra = ""
     subidos = [a for a in archivos if a.filename][: cert.MAX_ARCHIVOS]
     if subidos:
@@ -427,7 +480,7 @@ def reclamo(rol: str = Form(...), comuna: str = Form(...), rid: str = Form("")) 
             return resp
     d = exp.leer(cands)
     if d is None:
-        return HTMLResponse(reclamo_inicio(f"El rol {rol} de {comuna} no está en el catastro 2021–2026 del Gran Santiago."), status_code=404)
+        return HTMLResponse(reclamo_inicio(f"El rol {rol} de {comuna} no está en el catastro 2021–2026 de las zonas que cubrimos (Gran Santiago, O'Higgins, Maule, Ñuble y Biobío)."), status_code=404)
     return _informe(estilo.informe(exp.informe(d), "reclamo", documentos=estilo.enlace_documentos(d["rol_id"])))
 
 
@@ -442,13 +495,13 @@ def _tarjeta(href: str, icono: str, quien: str, titulo: str, texto: str, clase: 
             f'<strong>{titulo}</strong><span class="d">{texto}</span></a>')
 
 
-PORTADA = ('<p class="eyebrow">Gran Santiago · datos públicos del SII</p>'
+PORTADA = ('<p class="eyebrow">Gran Santiago, O\'Higgins, Maule, Ñuble y Biobío · datos públicos del SII</p>'
            '<h1>La información de cada propiedad, lista para usar</h1>'
-           '<p class="lede">Avalúos, contribuciones, compraventas reales y catastro de todas las propiedades del Gran Santiago, '
+           '<p class="lede">Avalúos, contribuciones, compraventas reales y catastro de todas las propiedades del Gran Santiago y de las regiones de O\'Higgins, Maule, Ñuble y Biobío, '
            'ordenados para dueños, corredores y quienes buscan terreno. Busca por rol o por dirección.</p>'
            '<div class="herr">'
            + _tarjeta(URL_ATLAS, "mapa", "Para empezar", "Mapa del avalúo",
-                      "Las 34 comunas y sus microbarrios: cuánto subirían las contribuciones en 2027, precio frente a avalúo y oportunidades.", "destacada")
+                      "151 comunas en 5 zonas, con sus microbarrios: cuánto subirían las contribuciones en 2027, precio frente a avalúo y oportunidades.", "destacada")
            + _tarjeta("reclamo", "casa", "Dueños", "Revisión de avalúo 2027",
                       "Cuánto pagarías en 2027, si hay indicios de error en tu avalúo y cómo reclamar.")
            + _tarjeta("carpeta", "carpeta", "Corredores y brokers", "Carpeta de la propiedad",
@@ -473,13 +526,14 @@ def _comunas_terreno() -> list[tuple[int, str]]:
 
 TXT_TERRENO = ("Para compradores de terreno", "Ficha de terreno",
                "Si el predio es urbano o rural según el SII, sus clases de suelo, superficie, avalúo, contribución y los riesgos a revisar antes de comprar.")
-NOTA_TERRENO = ("<p class='nota'>Gran Santiago: catastro 2026-2S. Resto de la Región Metropolitana: predios agrícolas del catastro 2022-1S.</p>")
+NOTA_TERRENO = ("<p class='nota'>Gran Santiago y regiones de O'Higgins, Maule, Ñuble y Biobío: catastro 2026-2S. Resto de la Región Metropolitana: predios agrícolas del catastro 2022-1S.</p>")
 
 
 def _form_terreno(error: str = "", cod: int | None = None, q: str = "", extra: str = "") -> str:
     """Página de apertura de la ficha de terreno (cuerpo completo), con resultados opcionales debajo (`extra`)."""
-    ops = [(str(k), n) for k, n in _comunas_terreno()]
-    form = estilo.formulario("terreno", "cod", ops, str(cod) if cod else None, "q", q, "Ej.: 1035-64 o Los Héroes parcela 39", "Ver ficha")
+    ops = _ordenar_por_grupo([(str(k), n) for k, n in _comunas_terreno()])
+    form = estilo.formulario("terreno", "cod", ops, str(cod) if cod else None, "q", q, "Ej.: 1035-64 o Los Héroes parcela 39", "Ver ficha",
+                             grupos=grupos_por_codigo(ops))
     return _apertura(*TXT_TERRENO, form, error, NOTA_TERRENO + extra)
 
 
@@ -536,8 +590,9 @@ TXT_CARPETA = ("Para corredores y brokers", "Carpeta de la propiedad",
 
 def _form_carpeta(error: str = "", cod: int | None = None, rol: str = "", corredora: str = "", extra: str = "") -> str:
     """Página de apertura de la carpeta: solo comuna y rol o dirección. `corredora` se conserva por compatibilidad (no se pide)."""
-    ops = [(str(k), n) for k, n in _comunas_terreno()]
-    form = estilo.formulario("carpeta", "cod", ops, str(cod) if cod else None, "rol", rol, "Ej.: 1035-64 o Los Héroes parcela 39", "Armar carpeta")
+    ops = _ordenar_por_grupo([(str(k), n) for k, n in _comunas_terreno()])
+    form = estilo.formulario("carpeta", "cod", ops, str(cod) if cod else None, "rol", rol, "Ej.: 1035-64 o Los Héroes parcela 39", "Armar carpeta",
+                             grupos=grupos_por_codigo(ops))
     return _apertura(*TXT_CARPETA, form, error, extra)
 
 
@@ -592,8 +647,9 @@ TXT_DOCUMENTOS = ("Para corredores y abogados", "Documentos de la propiedad",
 
 def _form_documentos(error: str = "", cod: int | None = None, rol: str = "", extra: str = "") -> str:
     """Apertura: solo comuna y rol o dirección. Va por GET para que la lista quede en un enlace reutilizable (no se guarda nada)."""
-    ops = [(str(k), n) for k, n in _comunas_terreno()]
-    form = estilo.formulario("documentos", "cod", ops, str(cod) if cod else None, "rol", rol, "Ej.: 152-779 o Irarrázaval 366", "Ver qué pedir", metodo="get")
+    ops = _ordenar_por_grupo([(str(k), n) for k, n in _comunas_terreno()])
+    form = estilo.formulario("documentos", "cod", ops, str(cod) if cod else None, "rol", rol, "Ej.: 152-779 o Irarrázaval 366", "Ver qué pedir", metodo="get",
+                             grupos=grupos_por_codigo(ops))
     return _apertura(*TXT_DOCUMENTOS, form, error, extra)
 
 

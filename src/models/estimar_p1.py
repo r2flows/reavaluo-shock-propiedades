@@ -21,7 +21,7 @@ import warnings
 import numpy as np
 import polars as pl
 
-from src.etl.common import MARTS, PILOTO, REPORTES
+from src.etl.common import GRAN_SANTIAGO, MARTS, PILOTO, REPORTES
 
 warnings.filterwarnings("ignore")
 R_PERM = 2000
@@ -97,7 +97,7 @@ def prueba(d: pl.DataFrame, semilla: int = 20261123) -> dict:
 
 
 def main() -> None:
-    d = panel()
+    d = panel().filter(pl.col("cod_comuna").is_in(GRAN_SANTIAGO))  # Fase 10: las regiones van en R2 (src.models.r2)
     piloto = d.filter(pl.col("cod_comuna").is_in(list(PILOTO)))
     nuevas = d.filter(~pl.col("cod_comuna").is_in(list(PILOTO)))
     res = {

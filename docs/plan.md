@@ -80,6 +80,38 @@ Ninguna fase avanza sin cumplir su criterio de aceptación.
    - Auditor por rol: terreno/m² aislado sobre el de la manzana y avalúo/m² aislado sobre el de unidades iguales del edificio (fuertes); calidad y aumento de superficie (datos a verificar).
    - Expediente: estimación 2027 con gradualidad, líneas de construcción valoradas, comparables depurados, equidad por quintil y pasos para reclamar.
    - **Criterio:** backtest 2022 con precisión de las señales fuertes ≥ 3 veces la tasa base de bajas del SII sin cambio físico (**cumplido:** 5,4× y 4,2×); error mediano del estimador < 1% (**cumplido:** 0,025%); revisión legal de 10 expedientes (**pendiente**).
+10. **Regiones centro-sur (desde el 07-12-2026, a pedido del usuario).** Se suman O'Higgins, Maule, Ñuble y Biobío, con todas sus comunas (117), a los datos, los productos, el atlas y el servicio. Zonas en `src/etl/common.py` (`ZONAS`, `AMBITO`, `zona_de`). Los códigos son SII, no CUT: Ñuble va en 8101–8121, y su CUT 16xxx choca con los códigos SII de la RM sur. La equivalencia está en `comunas_cut.csv`.
+   - **Referencias:**
+     - factor comunal de los Anexos 3 (Res. 28/2018 y 143/2021);
+     - Conservador por comuna según el territorio del juzgado de letras (COT arts. 33, 34, 35, 39 quáter y 447; estado `segun_ley`).
+   - **Modelos conjuntos** (barrios, índices, reavalúo 2027): se calibran por zona. Los análisis P1–P3 se extienden como réplica R2, registrada antes de estimar.
+   - **Criterios:**
+     - catastro vigente y los dos semestres históricos de las 117 comunas, con conteos a ±2% de la cifra oficial cuando la hay;
+     - tasa de cruce F2890 → rol por región (bajo 85%, documentar la causa);
+     - **tablas y resultados del Gran Santiago idénticos** antes y después (hash de filas);
+     - backtest del reavalúo 2027 por región;
+     - R2 registrada antes de estimar;
+     - atlas con 5 zonas y herramientas que responden con un rol de cada región.
+   - **Resultados (07-12-2026):**
+     - **Datos:**
+       - catastro 2026-2S con 5,18 M roles no agrícolas y 484 mil agrícolas (1,80 M y 0,48 M de las regiones), sin roles huérfanos;
+       - cruce F2890 → rol de 92% en 2020–2023 en todo el ámbito;
+       - contribución teórica vs. observada con error mediano de 0,03%–0,06%.
+     - **Reavalúo 2027, backtest 2022 por rol:** O'Higgins 7,8%, Maule 8,7%, Ñuble 4,8%, Biobío 8,3% y Gran Santiago 8,9% (solo IPC: 11,7%–15,4%). En el escenario S2, las viviendas que pasan a pagar son unas 2.589 en O'Higgins, 2.962 en Maule, 872 en Ñuble y 2.330 en Biobío.
+     - **R2** (`r2_resultados.json`), con 420 barrios y 1.044 barrio-años:
+       - H1.1 **no se confirma** (p de permutación 0,186);
+       - H2.1 **se confirma**: las ventas de roles con beneficio de adulto mayor tienen un descuento de 16,0% (IC95 −18,2% a −13,8%; Holm p < 0,025), significativo en cada región (−13,6% a −20,5%);
+       - H2.2 da un exceso de 48,7%, que es sobre todo regresión a la media (§4);
+       - D1 de P3 en regiones queda pendiente.
+     - **Gran Santiago:** la fase destapó dos fuentes de no determinismo que ya existían:
+       - las modas con empate de `clase_calidad_principal` y del prefijo de calle;
+       - el orden de las permutaciones de P1.
+
+       Se corrigieron con desempates fijos. Desde ahora la cadena da resultados idénticos entre corridas (`src.etl.huella_gs`, nueva huella en `privado/huella_gs.json`). Efectos: oportunidades y auditor cambian en ~5–10% de los predios con empate; 46 nombres de microbarrio cambian; las contribuciones 2027 no cambian. Los resultados oficiales de P1, P2 y P3 no se recalcularon y siguen siendo los registrados.
+     - **Pendiente:**
+       - terminar la geocodificación de los microbarrios regionales (Nominatim, 1 consulta por segundo) y los hitos OSM de O'Higgins, Maule y Ñuble (Overpass caído el 07-12), y luego volver a correr `microgeo`, `hitos_osm`, `agregados` y `construir_pagina`;
+       - huellas de Open Buildings en las regiones (por espacio en disco);
+       - confirmar los Conservadores regionales.
 
 ## Captura de oportunidades
 | Bloque | Elemento | Fase |

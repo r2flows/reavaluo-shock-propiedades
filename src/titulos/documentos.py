@@ -84,8 +84,12 @@ def pedidos(ctx: dict) -> list[dict]:
     for a in ctx["alertas"]:
         motivos.setdefault(a.regla, []).append(a.texto)
     out = []
+    rm = 13 <= int(ctx["rid"].split("-")[0]) // 1000 <= 16  # códigos SII de la Región Metropolitana
     for id_, org, doc, para, donde, cond in car.tramites(ctx["alertas"], ctx["copropiedad"]):
-        f = ficha_tramite(id_, ctx["cbr_santiago"]) or {}
+        f = dict(ficha_tramite(id_, ctx["cbr_santiago"]) or {})
+        if not rm:  # regiones (Fase 10): el SERVIU es el regional
+            f = {k: (v.replace("SERVIU Metropolitano", "SERVIU de la región") if isinstance(v, str) else v) for k, v in f.items()}
+            donde = donde.replace("SERVIU Metropolitano", "SERVIU de la región")
         out.append({"id": id_, "organismo": org, "documento": doc, "para": para,
                     "donde": ctx["cbr"] if "Conservador" in org and "Conservador" in donde else donde,
                     "como": f.get("como") or donde, "url": f.get("url"), "costo": f.get("costo") or "—", "plazo": f.get("plazo") or "—",

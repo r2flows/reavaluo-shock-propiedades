@@ -24,7 +24,7 @@ from pathlib import Path
 
 import polars as pl
 
-from .common import GRAN_SANTIAGO, PILOTO, RAW, STAGING, Reporte
+from .common import AMBITO, GRAN_SANTIAGO, PILOTO, RAW, STAGING, Reporte
 
 ROLES_CAMPOS = [
     ("cod_comuna", pl.Int32),
@@ -63,6 +63,9 @@ LINEAS_CAMPOS = [
 ]
 
 
+BLOQUE = 400_000
+
+
 def _parse(
     lineas: Iterable[str],
     campos: list[tuple[str, pl.DataType]],
@@ -71,7 +74,17 @@ def _parse(
     rep: Reporte,
 ) -> pl.DataFrame:
     filas: list[list[str | None]] = []
+    bloques: list[pl.DataFrame] = []
     ancho = len(campos)
+    esquema = {n: pl.Utf8 for n, _ in campos}
+
+    def volcar() -> None:
+        # Por bloques: una lista de listas de Python con millones de filas no cabe en memoria (Fase 10, 153 comunas).
+        if filas:
+            bloques.append(pl.DataFrame(filas, schema=esquema, orient="row").with_columns(
+                [pl.col(n).cast(t, strict=False) for n, t in campos if t != pl.Utf8]))
+            filas.clear()
+
     for linea in lineas:
         rep.entrada += 1
         # Sin quitar el último campo vacío: en NL la condición especial suele venir vacía.
@@ -91,10 +104,12 @@ def _parse(
             continue
         partes = [p.strip() or None for p in partes]
         filas.append(partes + [None] * (ancho - len(partes)))
-    df = pl.DataFrame(filas, schema={n: pl.Utf8 for n, _ in campos}, orient="row")
-    return df.with_columns(
-        [pl.col(n).cast(t, strict=False) for n, t in campos if t != pl.Utf8]
-    )
+        if len(filas) >= BLOQUE:
+            volcar()
+    volcar()
+    if not bloques:
+        return pl.DataFrame(schema={n: t for n, t in campos})
+    return pl.concat(bloques, rechunk=True)
 
 
 def parse_roles(lineas: Iterable[str], comunas: set[int] | None, rep: Reporte) -> pl.DataFrame:
@@ -179,6 +194,9 @@ def main(argv: list[str]) -> None:
             return
         if a == "--gran-santiago":
             comunas = set(GRAN_SANTIAGO)
+            continue
+        if a == "--ambito":  # Gran Santiago + regiones centro-sur (Fase 10)
+            comunas = set(AMBITO)
             continue
         if a == "--todas":
             comunas = None
