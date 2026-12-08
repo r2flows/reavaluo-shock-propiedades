@@ -14,7 +14,7 @@ import html
 import os
 import re
 
-from src.etl.common import URL_ATLAS
+from src.etl.common import NOMBRE_ZONA, ZONAS, URL_ATLAS
 
 FUENTES = ('<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>'
            '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;650;750&family=IBM+Plex+Sans:wght@400;500;600'
@@ -41,6 +41,14 @@ a{color:var(--accent);text-underline-offset:2px}
 .barra nav{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:.88rem}
 .barra nav a{color:var(--ink-2);text-decoration:none;padding:2px 0;border-bottom:2px solid transparent}
 .barra nav a:hover{color:var(--accent);border-bottom-color:var(--accent)}
+.barra details.menu{position:relative}
+.barra details.menu summary{cursor:pointer;color:var(--ink-2);padding:2px 0;list-style:none}
+.barra details.menu summary::-webkit-details-marker{display:none}
+.barra details.menu summary::after{content:" ▾";font-size:.75em}
+.barra details.menu summary:hover,.barra details.menu[open] summary{color:var(--accent)}
+.barra details.menu div{position:absolute;top:calc(100% + 6px);left:-10px;z-index:20;min-width:170px;background:var(--surface);border:1px solid var(--rule);border-radius:var(--radius);padding:6px 0;box-shadow:0 6px 18px rgba(0,0,0,.12)}
+.barra details.menu div a{display:block;padding:6px 14px;border:0}
+.barra details.menu div a:hover{background:var(--accent-soft)}
 /* Contenido */
 main{max-width:780px;margin:0 auto;padding:28px 16px 56px}
 main.ancho{max-width:1240px}
@@ -102,6 +110,18 @@ ul.al{padding-left:1.2em} ul.al li,ol li{margin:.45em 0}
 .herr a.destacada{grid-column:1/-1;background:var(--accent-soft);border-color:transparent}
 .ic{width:42px;height:42px;padding:8px;border-radius:8px;background:var(--accent-soft);color:var(--accent)}
 .herr a.destacada .ic{background:var(--surface)}
+.zonas-inicio{background:var(--accent-soft);border-radius:var(--radius);padding:16px;margin:14px 0}
+.zonas-inicio .cab{display:grid;grid-template-columns:42px 1fr;gap:4px 12px;align-items:start}
+.zonas-inicio .cab .ic{grid-row:span 3;background:var(--surface)}
+.zonas-inicio strong{font-family:var(--font-display);font-weight:650;font-size:1rem;display:block}
+.zonas-inicio .quien{font-size:.7rem;letter-spacing:.07em;text-transform:uppercase;color:var(--accent);font-weight:600}
+.zonas-inicio span.d{color:var(--ink-2);font-size:.88rem}
+.zonas-inicio .zs{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin-top:12px}
+@media (max-width:640px){.zonas-inicio .zs{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.zonas-inicio .zs a{display:block;background:var(--surface);border:1px solid var(--rule);border-radius:var(--radius);padding:10px 12px;color:var(--ink);text-decoration:none}
+.zonas-inicio .zs a:hover{border-color:var(--accent)}
+.zonas-inicio .zs b{display:block;font-family:var(--font-display);font-weight:650}
+.zonas-inicio .zs span{font-size:.8rem;color:var(--ink-2)}
 /* Oportunidades (vista ancha) */
 .kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:16px 0}
 .kpis div{background:var(--surface);border:1px solid var(--rule);border-radius:var(--radius);padding:10px 12px}
@@ -127,12 +147,26 @@ dl{grid-template-columns:1fr}dt{margin-top:6px}}
 .niv,.caja{-webkit-print-color-adjust:exact;print-color-adjust:exact}a[href]:after{content:""}}
 """
 
+def zonas_atlas() -> list[tuple[str, str, int]]:
+    """(href, nombre, nº de comunas) de cada zona del atlas; el Gran Santiago en /mapa/, las regiones en /mapa/{zona}/."""
+    import csv
+    from src.etl.common import REF
+    with open(REF / "comunas_cut.csv", encoding="utf8") as f:
+        cut = {int(r["cod_comuna"]): r["cut"] for r in csv.DictReader(f, delimiter=";")}
+    return [(URL_ATLAS if z == "gran_santiago" else f"{URL_ATLAS}{z}/", NOMBRE_ZONA[z], len({cut[c] for c in cs if c in cut}))
+            for z, cs in ZONAS.items()]
+
+
+ZONAS_ATLAS = zonas_atlas()
+
 NAV = (("__ATLAS__", "Mapa"), ("reclamo", "Avalúo 2027"), ("carpeta", "Carpeta"), ("documentos", "Documentos"), ("terreno", "Terreno"),
        ("oportunidades", "Oportunidades"), ("titulos", "Títulos"))
 
 
 def barra() -> str:
-    enlaces = "".join(f'<a href="{URL_ATLAS if h == "__ATLAS__" else h}">{t}</a>' for h, t in NAV)
+    menu = "".join(f'<a href="{h}">{n}</a>' for h, n, _ in ZONAS_ATLAS)
+    enlaces = "".join(f'<details class="menu"><summary>{t}</summary><div>{menu}</div></details>' if h == "__ATLAS__" else f'<a href="{h}">{t}</a>'
+                      for h, t in NAV)
     return (f'<header class="barra"><div class="in"><a class="marca" href="/" aria-label="Avalia, avalúo y propiedades de Santiago y la zona centro-sur">Avalia <span>Santiago y centro-sur</span></a>'
             f'<nav aria-label="Herramientas">{enlaces}</nav></div></header>')
 

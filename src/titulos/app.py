@@ -302,7 +302,7 @@ def privacidad() -> HTMLResponse:
     escribir = f'escríbenos a <a href="mailto:{html.escape(correo)}">{html.escape(correo)}</a>' if "@" in correo else "escríbenos por los canales de contacto del sitio"
     cuerpo = f"""<p class="eyebrow">Aviso de privacidad</p><h1>Cómo tratamos tus datos</h1>
 <p class="lede">Avalia es un proyecto en etapa beta, aún sin sociedad constituida. Usa datos públicos del SII para
-mostrar información de propiedades de el Gran Santiago y las regiones de O'Higgins, Maule, Ñuble y Biobío.</p>
+mostrar información de propiedades del Gran Santiago y las regiones de O'Higgins, Maule, Ñuble y Biobío.</p>
 <h2>Lo que consultas</h2>
 <p>Cuando buscas un rol o una dirección, calculamos el informe en el momento con datos públicos (catastro y avalúos del SII
 y compraventas informadas en el Formulario 2890). No guardamos qué propiedad consultaste ni quién eres.</p>
@@ -499,9 +499,12 @@ PORTADA = ('<p class="eyebrow">Gran Santiago, O\'Higgins, Maule, Ñuble y Biobí
            '<h1>La información de cada propiedad, lista para usar</h1>'
            '<p class="lede">Avalúos, contribuciones, compraventas reales y catastro de todas las propiedades del Gran Santiago y de las regiones de O\'Higgins, Maule, Ñuble y Biobío, '
            'ordenados para dueños, corredores y quienes buscan terreno. Busca por rol o por dirección.</p>'
+           '<section class="zonas-inicio" aria-label="Mapa del avalúo por zona"><div class="cab">' + estilo.ICONOS["mapa"]
+           + '<span class="quien">Para empezar</span><strong>Mapa del avalúo: elige tu zona</strong>'
+           '<span class="d">Cada comuna y sus microbarrios: cuánto subirían las contribuciones en 2027, precio frente a avalúo y oportunidades.</span></div>'
+           '<div class="zs">' + "".join(f'<a href="{h}"><b>{html.escape(n)}</b><span>{k} comunas</span></a>' for h, n, k in estilo.ZONAS_ATLAS)
+           + '</div></section>'
            '<div class="herr">'
-           + _tarjeta(URL_ATLAS, "mapa", "Para empezar", "Mapa del avalúo",
-                      "151 comunas en 5 zonas, con sus microbarrios: cuánto subirían las contribuciones en 2027, precio frente a avalúo y oportunidades.", "destacada")
            + _tarjeta("reclamo", "casa", "Dueños", "Revisión de avalúo 2027",
                       "Cuánto pagarías en 2027, si hay indicios de error en tu avalúo y cómo reclamar.")
            + _tarjeta("carpeta", "carpeta", "Corredores y brokers", "Carpeta de la propiedad",
